@@ -1,0 +1,478 @@
+package apps
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/joho/godotenv"
+	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
+)
+
+// custFlagVo : 애플리케이션에서 등록한 사용자 정의 커맨드라인 flag 정보
+type custFlagVo struct {
+	flagType    FlagType
+	flagName    string
+	flagDefault any
+	flagDesc    string
+	confKey     string
+	hidden      bool // true 면 도움말(usage)에 표시하지 않는다. flag 자체는 등록되어 값을 받는다.
+}
+
+// custEnvVo : 환경변수(envKey)와 설정 키(confKey)의 매핑 정보
+type custEnvVo struct {
+	confKey string
+	envKey  string
+	envDesc string
+}
+
+// BaseAppConfVo : 모든 애플리케이션이 공통으로 사용하는 기본 설정
+type BaseAppConfVo struct {
+	AppID       string    `json:"app_id" yaml:"app_id"`
+	Stage       StageType `json:"stage" yaml:"stage"`
+	InstanceID  string    `json:"instance_id" yaml:"instance_id"`
+	ConfigPath  string    `json:"config_path"`
+	ConfigName  string    `json:"config_name"`
+	LicenseKey  string    `json:"license_key" yaml:"license_key"`
+	ConsoleLog  bool      `json:"console_log" yaml:"console_log"`
+	Verbose     bool      `json:"verbose" yaml:"verbose"`
+	LogBasePath string    `json:"log_base_path" yaml:"log_base_path"`
+	LogPrefix   string    `json:"log_prefix" yaml:"log_prefix"`
+}
+
+// BaseAppConf : viper 에 로드된 설정에서 공통 기본 설정을 읽어 반환 (값이 없으면 기본값 사용)
+func BaseAppConf() *BaseAppConfVo {
+	ret := &BaseAppConfVo{}
+
+	ret.AppID = GetConfStr("app_id", "")
+	ret.Stage = StageType(GetConfStr("stage", "local"))
+	ret.InstanceID = GetConfStr("instance_id", "")
+	ret.ConfigPath = GetConfStr("config_path", "")
+	ret.ConfigName = GetConfStr("config_name", "")
+	ret.LicenseKey = GetConfStr("license_key", "")
+	ret.ConsoleLog = GetConfBool("console_log", true)
+	ret.Verbose = GetConfBool("verbose", false)
+	ret.LogBasePath = GetConfStr("log_base_path", "")
+	ret.LogPrefix = GetConfStr("log_prefix", "")
+
+	return ret
+}
+
+// initEnv : 환경변수 초기화 (.env 파일이 존재하지 않는다면 무시)
+func (v *appSvc) initEnv() error {
+	var err error
+
+	// check .env file, 파일이 존재하지 않는 경우는 에러처리 없이 그냥 반환
+	// 다른 에러는 godotenv.Load() 에서 다시 처리하도록 유지함
+	if _, err = os.Stat(".env"); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
+
+	// dotenv file 처리를 위한 패키지 초기화
+	if err = godotenv.Load(); err != nil {
+		fmt.Fprintf(os.Stderr, "fail to load .env file\n")
+	}
+
+	return err
+}
+
+// activeFlags : 현재 실행에서 pflag 에 등록되는 flag 목록 (공통 flag + 선택된 서브커맨드의 flag)
+func (v *appSvc) activeFlags() []*custFlagVo {
+	if v.activeCmd == nil {
+		return v.custFlags
+	}
+
+	flags := make([]*custFlagVo, 0, len(v.custFlags)+len(v.activeCmd.custFlags))
+	flags = append(flags, v.custFlags...)
+	flags = append(flags, v.activeCmd.custFlags...)
+
+	return flags
+}
+
+// selectCommand : 커맨드라인의 첫 인자로 서브커맨드를 선택
+//   - 서브커맨드가 등록되지 않았거나, 인자가 없거나, 첫 인자가 '-' 로 시작하면(--version, --help 등) 선택하지 않고 nil 을 반환
+//   - 첫 인자가 등록된 서브커맨드 이름이면 activeCmd 로 지정
+//   - 그 외에는 알 수 없는 서브커맨드인 경우 에러 반환 (flag 파싱 전에 중단하여 엉뚱한 flag 오류를 막음)
+func (v *appSvc) selectCommand(args []string) error {
+	v.activeCmd = nil
+
+	if len(v.commands) == 0 || len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return nil
+	}
+
+	for _, c := range v.commands {
+		if c.name == args[0] {
+			v.activeCmd = c
+			return nil
+		}
+	}
+
+	return fmt.Errorf("unknown command %q", args[0])
+}
+
+// initFlags : 사용자 정의 flag 를 pflag 에 등록하고 커맨드라인 인자를 파싱
+// 서브커맨드가 선택된 경우 해당 서브커맨드의 flag 도 등록한다. flag 정의 오류(기본값 타입 불일치 등)는 error 로 반환한다.
+func (v *appSvc) initFlags() error {
+	if v.custFlags == nil {
+		v.custFlags = []*custFlagVo{}
+	}
+
+	// 서브커맨드 선택
+	if err := v.selectCommand(os.Args[1:]); err != nil {
+		return NewExitError(ExitCodeUsage, err)
+	}
+
+	for _, custFlag := range v.activeFlags() {
+		switch custFlag.flagType {
+		case FlagTypeString:
+			strDefVal, ok := custFlag.flagDefault.(string)
+			if !ok {
+				return fmt.Errorf("apps: flag --%s default must be string, got %T", custFlag.flagName, custFlag.flagDefault)
+			}
+			pflag.String(custFlag.flagName, strDefVal, custFlag.flagDesc)
+		case FlagTypeBool:
+			boolDefVal, ok := custFlag.flagDefault.(bool)
+			if !ok {
+				return fmt.Errorf("apps: flag --%s default must be bool, got %T", custFlag.flagName, custFlag.flagDefault)
+			}
+			pflag.Bool(custFlag.flagName, boolDefVal, custFlag.flagDesc)
+		default:
+			return fmt.Errorf("apps: flag --%s has unknown type %q", custFlag.flagName, custFlag.flagType)
+		}
+	}
+
+	// 숨김 flag 는 pflag 의 기본 도움말(PrintDefaults)에서도 감춘다.
+	for _, custFlag := range v.activeFlags() {
+		if custFlag.hidden {
+			_ = pflag.CommandLine.MarkHidden(custFlag.flagName)
+		}
+	}
+
+	// 표준 라이브러리 flag (go test 등에서 등록된 flag 포함) 를 pflag 에 통합
+	pflag.CommandLine.AddGoFlagSet(flag.CommandLine)
+	if v.usage != nil {
+		pflag.Usage = v.usage
+	} else if len(v.commands) > 0 {
+		// 서브커맨드가 있으면 기본 usage 를 서브커맨드 형식으로
+		pflag.Usage = v.commandUsage
+	}
+	pflag.Parse()
+
+	return nil
+}
+
+// commandUsage : 서브커맨드가 등록된 앱의 기본 usage (stderr)
+//   - 서브커맨드 미선택 : "Usage: app <command> [flags]" + 서브커맨드 목록 + 공통 flag
+//   - 서브커맨드 선택됨 : "Usage: app <command> [flags]" + 설명 + 공통/서브커맨드 flag
+func (v *appSvc) commandUsage() {
+	out := os.Stderr
+
+	if v.activeCmd == nil {
+		fmt.Fprintf(out, "Usage: %s <command> [flags]\n\nCommands:\n%s\nFlags:\n%s\n", v.appName, UsageCommands(), UsageFlags())
+		fmt.Fprintf(out, "Use \"%s <command> --help\" for more information about a command.\n", v.appName)
+		return
+	}
+
+	// --version 은 서브커맨드 없이 쓰는 앱 전체 flag 이므로 서브커맨드 도움말에는 표시하지 않는다. (동작은 그대로)
+	fmt.Fprintf(out, "Usage: %s %s [flags]\n\n%s\n\nFlags:\n%s", v.appName, v.activeCmd.name, v.activeCmd.desc, usageFlags("version"))
+}
+
+// initViper : flag, 설정 파일, 환경변수 순으로 viper 설정을 구성 (뒤에 오는 값이 앞의 값을 덮어씀)
+func (v *appSvc) initViper() error {
+	var err error
+
+	// bind with flags
+	// flags 항목을 수동으로 viper 에 등록
+	// pflag 에 등록된 flag(공통 + 선택된 서브커맨드)만 대상
+	for _, item := range v.activeFlags() {
+		viper.SetDefault(item.confKey, item.flagDefault)
+		viper.Set(item.confKey, pflag.CommandLine.Lookup(item.flagName).Value.String())
+	}
+
+	// if err = viper.BindPFlags(pflag.CommandLine); err != nil {
+	// 	return fmt.Errorf("fail to bind pflags with viper: %w", err)
+	// }
+
+	// flag 에 config_path, config_name 이 우선
+	var configPath = pflag.CommandLine.Lookup("configPath").Value.String()
+	var configName = pflag.CommandLine.Lookup("configName").Value.String()
+
+	// setup viper
+	viper.AddConfigPath(configPath)
+	viper.SetConfigName(configName)
+	viper.AutomaticEnv()
+
+	// read config file
+	if err = viper.ReadInConfig(); err != nil {
+		var ignoreFlag = false
+
+		if _, ok := err.(viper.ConfigFileNotFoundError); ok && v.configRequired == false {
+			// ConfigFileNotFoundError : config file 이 발견되지 않았지만, 필수사항이 아니라면 무시
+			ignoreFlag = true
+			err = nil
+		}
+
+		if ignoreFlag == false {
+			return fmt.Errorf("fail to read config: %w", err)
+		}
+	}
+
+	// add app info
+	viper.Set("instance_id", v.instanceID)
+	// viper.Set("app_name", v.appName)
+	// viper.Set("app_version", v.appVersion)
+	// viper.Set("build_version", v.buildVersion)
+
+	// app env info
+	// 값이 존재하는 환경변수만 설정 키로 덮어씀
+	for _, custEnvItem := range v.custEnvs {
+		if envVal := os.Getenv(custEnvItem.envKey); len(envVal) > 0 {
+			viper.Set(custEnvItem.confKey, envVal)
+		}
+	}
+
+	return err
+}
+
+// UsageFlags : 등록된 사용자 정의 flag 의 도움말 문자열 생성 (usage 출력용)
+// 서브커맨드가 선택되었으면 공통 flag 와 해당 서브커맨드의 flag 를 함께 보여준다.
+// 숨김(hidden) flag 는 표시하지 않는다.
+func UsageFlags() string {
+	return usageFlags()
+}
+
+// usageFlags : UsageFlags 와 같고, exclude 에 이름이 있는 flag 도 표시하지 않는다.
+func usageFlags(exclude ...string) string {
+	//pflag.PrintDefaults()
+
+	if app == nil {
+		return ""
+	}
+
+	buf := []string{}
+
+	for _, item := range app.activeFlags() {
+		if item.hidden || slices.Contains(exclude, item.flagName) {
+			continue
+		}
+		flag := pflag.CommandLine.Lookup(item.flagName)
+		if flag == nil {
+			continue
+		}
+		switch item.flagType {
+		case FlagTypeString:
+			if item.flagDefault.(string) == "" {
+				buf = append(buf, fmt.Sprintf("\t--%s\tstring\t%s\n", flag.Name, flag.Usage))
+			} else {
+				buf = append(buf, fmt.Sprintf("\t--%s\tstring\t%s (%v)\n", flag.Name, flag.Usage, item.flagDefault))
+			}
+		case FlagTypeBool:
+			buf = append(buf, fmt.Sprintf("\t--%s\t\t%s (%v)\n", flag.Name, flag.Usage, item.flagDefault))
+		}
+	}
+
+	return strings.Join(buf, "")
+}
+
+// UsageCommands : 등록된 서브커맨드의 도움말 문자열 생성 (usage 출력용, 서브커맨드가 없으면 "")
+func UsageCommands() string {
+	if app == nil {
+		return ""
+	}
+
+	buf := []string{}
+
+	for _, c := range app.commands {
+		buf = append(buf, fmt.Sprintf("\t%s\t%s\n", c.name, c.desc))
+	}
+
+	return strings.Join(buf, "")
+}
+
+// UsageEnvs : 등록된 사용자 정의 환경변수의 도움말 문자열 생성 (usage 출력용)
+func UsageEnvs() string {
+	if app == nil {
+		return ""
+	}
+
+	buf := []string{}
+
+	for _, envItem := range app.custEnvs {
+		buf = append(buf, fmt.Sprintf("\t%s: %s\n", envItem.envKey, envItem.envDesc))
+	}
+
+	return strings.Join(buf, "")
+}
+
+// MergeConfig : 문자열 형태의 설정(config 포맷)을 기존 viper 설정에 병합
+func MergeConfig(confStr string) error {
+	if len(confStr) == 0 {
+		return nil
+	}
+
+	return viper.MergeConfig(bytes.NewBuffer([]byte(confStr)))
+}
+
+// GetConfStr : 문자열 설정값 조회 (키가 없거나 빈 문자열이면 defaultStr 반환)
+func GetConfStr(key, defaultStr string) string {
+	if viper.IsSet(key) == true {
+		str := viper.GetString(key)
+		if len(str) == 0 {
+			return defaultStr
+		}
+		return str
+	}
+	return defaultStr
+}
+
+// GetConfStrVal : 문자열 설정값 조회 (기본값 "")
+func GetConfStrVal(key string) string {
+	return GetConfStr(key, "")
+}
+
+// GetConfStrs : 문자열 슬라이스 설정값 조회 (키가 없거나 비어 있으면 defaultStrs 반환)
+func GetConfStrs(key string, defaultStrs []string) []string {
+	if viper.IsSet(key) == true {
+		strs := viper.GetStringSlice(key)
+		if len(strs) == 0 {
+			return defaultStrs
+		}
+		return strs
+	}
+	return defaultStrs
+}
+
+// GetConfStrsVal : 문자열 슬라이스 설정값 조회 (기본값 빈 슬라이스)
+func GetConfStrsVal(key string) []string {
+	if viper.IsSet(key) == true {
+		strs := viper.GetStringSlice(key)
+		if len(strs) == 0 {
+			return []string{}
+		}
+		return strs
+	}
+	return []string{}
+}
+
+// GetConfInt : int 설정값 조회 (키가 없으면 defaultNum 반환)
+func GetConfInt(key string, defaultNum int) int {
+	if viper.IsSet(key) == true {
+		if strings.TrimSpace(viper.GetString(key)) != "" {
+			num := viper.GetInt(key)
+			return num
+		}
+	}
+	return defaultNum
+}
+
+// GetConfIntVal : int 설정값 조회 (기본값 0)
+func GetConfIntVal(key string) int {
+	return GetConfInt(key, 0)
+}
+
+// GetConfInt64 : int64 설정값 조회 (키가 없으면 defaultNum 반환)
+func GetConfInt64(key string, defaultNum int64) int64 {
+	if viper.IsSet(key) == true {
+		if strings.TrimSpace(viper.GetString(key)) != "" {
+			num := viper.GetInt64(key)
+			return num
+		}
+	}
+	return defaultNum
+}
+
+// GetConfInt64Val : int64 설정값 조회 (기본값 0)
+func GetConfInt64Val(key string) int64 {
+	return GetConfInt64(key, int64(0))
+}
+
+// GetConfBool : bool 설정값 조회 (키가 없으면 defaultBool 반환)
+func GetConfBool(key string, defaultBool bool) bool {
+	if viper.IsSet(key) == true {
+		return viper.GetBool(key)
+	}
+	return defaultBool
+}
+
+// GetConfBoolVal : bool 설정값 조회 (기본값 false)
+func GetConfBoolVal(key string) bool {
+	return GetConfBool(key, false)
+}
+
+// GetConfMaps : map 목록 형태(YAML 의 list of map 등)의 설정값 조회
+// 키가 없거나 slice 가 아니면 빈 슬라이스를 반환하며, 문자열 키를 가진 map 항목만 포함
+func GetConfMaps(key string) []map[string]any {
+	obj := viper.Get(key)
+	/*
+		logger.Debug("app-api.rest-configs=[%v]", obj)
+		if obj != nil && reflect.ValueOf(obj).Type() == reflect.Slice {
+			s := reflect.ValueOf(obj)
+
+		}
+	*/
+	ret := make([]map[string]any, 0)
+	if obj == nil {
+		return ret
+	}
+
+	switch reflect.TypeOf(obj).Kind() {
+	case reflect.Slice:
+		s := reflect.ValueOf(obj)
+		//logger.Debug("obj is slice : len=[%d]", s.Len())
+
+		for i := 0; i < s.Len(); i++ {
+			//restConf := &models.RESTAPIConfig{}
+
+			sliceItem := reflect.ValueOf(s.Index(i).Interface())
+			//logger.Debug("obj[%d].type=[%v], [%v]", i, m.Kind(), m)
+
+			if sliceItem.Kind() == reflect.Map {
+				mapObj := map[string]any{}
+				for _, key := range sliceItem.MapKeys() {
+					if key.Kind() == reflect.String {
+						val := sliceItem.MapIndex(key)
+						//fmt.Println(key.Interface(), val.Interface())
+						mapObj[key.String()] = val.Interface()
+					}
+				}
+				ret = append(ret, mapObj)
+			}
+
+			//appConfig.AppAPI.RESTConfigs = append(appConfig.AppAPI.RESTConfigs, restConf)
+		}
+	}
+
+	return ret
+}
+
+// GetConfMap : map 형태의 설정값 조회
+// 키가 없거나 map 이 아니면 빈 map 을 반환하며, 문자열 키만 포함
+func GetConfMap(key string) map[string]any {
+	obj := viper.Get(key)
+	ret := map[string]any{}
+	if obj == nil {
+		return ret
+	}
+
+	if reflect.TypeOf(obj).Kind() == reflect.Map {
+		mapObj := reflect.ValueOf(obj)
+
+		for _, key := range mapObj.MapKeys() {
+			if key.Kind() == reflect.String {
+				val := mapObj.MapIndex(key)
+				//fmt.Println(key.Interface(), val.Interface())
+				ret[key.String()] = val.Interface()
+			}
+		}
+	}
+
+	return ret
+}
