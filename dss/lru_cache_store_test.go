@@ -163,11 +163,11 @@ func TestLRUCacheStore_ZeroValueStored(t *testing.T) {
 func TestLRUCacheStore_Concurrent(t *testing.T) {
 	c := NewLRUCacheStore[int](8)
 	var wg sync.WaitGroup
-	for g := 0; g < 8; g++ {
+	for g := range 8 {
 		wg.Add(1)
 		go func(g int) {
 			defer wg.Done()
-			for i := 0; i < 500; i++ {
+			for i := range 500 {
 				k := fmt.Sprintf("k%d", (g*31+i)%20)
 				c.Put(k, i)
 				c.Get(k)
