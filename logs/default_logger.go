@@ -1,6 +1,7 @@
 package logs
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -68,6 +69,7 @@ func Close() error {
 	return errors.Join(errs...)
 }
 
+// Debug, Info, Warn, Error 는 기본 로거로 컨텍스트 없이 기록한다. 기본 로거가 없으면 아무것도 하지 않는다.
 func Debug(fm string, a ...any) {
 	if l := defaultLogger.Load(); l != nil {
 		l.Debug(fm, a...)
@@ -80,9 +82,43 @@ func Info(fm string, a ...any) {
 	}
 }
 
+func Warn(fm string, a ...any) {
+	if l := defaultLogger.Load(); l != nil {
+		l.Warn(fm, a...)
+	}
+}
+
 func Error(fm string, a ...any) {
 	if l := defaultLogger.Load(); l != nil {
 		l.Error(fm, a...)
+	}
+}
+
+// DebugContext, InfoContext, WarnContext, ErrorContext 는 기본 로거로 ctx 의 request_id 와 속성을 붙여 기록한다.
+// 기본 로거가 없으면 아무것도 하지 않는다.
+//
+//	logs.InfoContext(ctx, "photo applied", logs.Any("count", n))
+func DebugContext(ctx context.Context, fm string, a ...any) {
+	if l := defaultLogger.Load(); l != nil {
+		l.DebugContext(ctx, fm, a...)
+	}
+}
+
+func InfoContext(ctx context.Context, fm string, a ...any) {
+	if l := defaultLogger.Load(); l != nil {
+		l.InfoContext(ctx, fm, a...)
+	}
+}
+
+func WarnContext(ctx context.Context, fm string, a ...any) {
+	if l := defaultLogger.Load(); l != nil {
+		l.WarnContext(ctx, fm, a...)
+	}
+}
+
+func ErrorContext(ctx context.Context, fm string, a ...any) {
+	if l := defaultLogger.Load(); l != nil {
+		l.ErrorContext(ctx, fm, a...)
 	}
 }
 

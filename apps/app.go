@@ -402,7 +402,7 @@ func CreateAndRun(appName string, runner RunHandler, opts ...AppOption) (exitCod
 	}
 
 	// 기동 로그 : 로거를 초기화한 앱만 남긴다. (logs 는 기본 로거가 없으면 아무것도 하지 않는다)
-	logs.Info("app started", "app_id", appID, "instance_id", app.instanceID, "stage", app.stage,
+	logs.InfoContext(ctx, "app started", "app_id", appID, "instance_id", app.instanceID, "stage", app.stage,
 		"app_name", app.appName, "app_version", app.appVersion, "build_version", app.buildVersion, "run_as", string(app.runAs))
 
 	// 생성자 실행 : 중간에 err 반환시 INIT 중단

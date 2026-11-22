@@ -60,6 +60,16 @@ func (h *FileLogHandler) WithGroup(name string) slog.Handler {
 func (h *FileLogHandler) Handle(ctx context.Context, r slog.Record) error {
 	out := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
 
+	// 컨텍스트의 request_id 를 첫 속성으로, 컨텍스트 속성을 호출 시 넘긴 속성보다 앞에 둔다.
+	// 컨텍스트 속성에도 호출 속성과 같은 마스킹을 적용한다.
+	requestID, ctxAttrList := ctxAttrs(ctx)
+	if requestID != "" {
+		out.AddAttrs(slog.String("request_id", requestID))
+	}
+	for _, a := range ctxAttrList {
+		out.AddAttrs(maskAttr(a))
+	}
+
 	r.Attrs(func(a slog.Attr) bool {
 		out.AddAttrs(maskAttr(a)) // 변조
 		return true

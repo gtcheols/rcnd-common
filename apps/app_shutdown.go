@@ -88,7 +88,7 @@ func (v *appSvc) runShutdown() {
 		for i, h := range v.finalizers {
 			v.runFinalizer(fctx, i, h)
 		}
-		logs.Info("finalizers done", "count", len(v.finalizers), "stop", stopped.String(), "finalize", (time.Since(start) - stopped).String())
+		logs.InfoContext(fctx, "finalizers done", "count", len(v.finalizers), "stop", stopped.String(), "finalize", (time.Since(start) - stopped).String())
 
 		if v.ownedLogger != nil {
 			// Finalizer 에서도 로그를 남길 수 있도록 마지막에 닫는다. (다른 로거로 교체되었다면 기본 로거는 건드리지 않는다)
@@ -106,7 +106,7 @@ func (v *appSvc) runShutdown() {
 func (v *appSvc) runFinalizer(ctx context.Context, idx int, h FinalizeHandler) {
 	defer func() {
 		if r := recover(); r != nil {
-			logs.Error("finalizer panic recovered", "index", idx, "panic", fmt.Sprint(r))
+			logs.ErrorContext(ctx, "finalizer panic recovered", "index", idx, "panic", fmt.Sprint(r))
 			fmt.Fprintf(os.Stderr, "finalizer panic recovered (index=%d): %v\n", idx, r)
 		}
 	}()
@@ -114,7 +114,7 @@ func (v *appSvc) runFinalizer(ctx context.Context, idx int, h FinalizeHandler) {
 	h(ctx)
 
 	if ctx.Err() != nil {
-		logs.Error("finalizer exceeded shutdown timeout", "index", idx, "timeout", v.getShutdownTimeout().String())
+		logs.WarnContext(ctx, "finalizer exceeded shutdown timeout", "index", idx, "timeout", v.getShutdownTimeout().String())
 	}
 }
 

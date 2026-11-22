@@ -229,8 +229,8 @@ func TestFinalizerPanicIsIsolated(t *testing.T) {
 func TestFinalizerExceedingTimeoutIsNotAborted(t *testing.T) {
 	r := runEnv(t, "fin-slow", []string{"APP_SHUTDOWN_TIMEOUT=200ms"})
 	requireExit(t, r, 0)
-	requireContains(t, r.stdout, "fin-slow-done", "stdout") // 강제로 중단하지 않는다
-	requireContains(t, r.stdout, "finalizer exceeded shutdown timeout", "log")
+	requireContains(t, r.stdout, "fin-slow-done", "stdout")                           // 강제로 중단하지 않는다
+	requireContains(t, r.stdout, "[WARN] finalizer exceeded shutdown timeout", "log") // 마감 초과는 경고 레벨
 }
 
 // ---------------------------------------------------------------------------

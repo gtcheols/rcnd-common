@@ -45,7 +45,10 @@ func (h *ConsoleLogHandler) Enabled(_ context.Context, level slog.Level) bool {
 	return level >= minLevel
 }
 
-func (h *ConsoleLogHandler) Handle(_ context.Context, r slog.Record) error {
+func (h *ConsoleLogHandler) Handle(ctx context.Context, r slog.Record) error {
+	// 컨텍스트의 request_id 와 속성 (컨텍스트 없는 호출은 비어 있어 이전과 같은 출력)
+	requestID, ctxAttrList := ctxAttrs(ctx)
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -64,23 +67,18 @@ func (h *ConsoleLogHandler) Handle(_ context.Context, r slog.Record) error {
 	if h.levelPrefixFlag {
 		fmt.Fprintf(&sb, "[%s] ", levelStr)
 	}
+	if requestID != "" {
+		fmt.Fprintf(&sb, "[%s] ", requestID) // [ts] [LEVEL] [request_id] 메시지
+	}
 	fmt.Fprintf(&sb, "%s", r.Message)
 
+	// 컨텍스트 속성을 먼저, 호출 시 넘긴 속성을 그 뒤에 출력한다. (파일 로그와 같은 순서)
+	for _, a := range ctxAttrList {
+		h.writeAttr(&sb, a)
+	}
 	// 기존 저장된 속성(Attrs) 및 Record 속성 순회 출력
 	r.Attrs(func(a slog.Attr) bool {
-		var maskFlag = false
-		if len(h.maskCols) > 0 {
-			if utils.String.ContainInSlice(h.maskCols, a.Key) {
-				maskFlag = true
-			}
-		}
-
-		if maskFlag {
-			fmt.Fprintf(&sb, " %s=%v", a.Key, "***")
-		} else {
-			fmt.Fprintf(&sb, " %s=%v", a.Key, a.Value.Any())
-		}
-
+		h.writeAttr(&sb, a)
 		return true
 	})
 
@@ -90,6 +88,15 @@ func (h *ConsoleLogHandler) Handle(_ context.Context, r slog.Record) error {
 
 	_, err := fmt.Fprintln(h.writer, sb.String())
 	return err
+}
+
+// writeAttr 는 속성 하나를 " key=value" 로 쓴다. 마스킹 대상 키는 값을 ***로 바꾼다. (호출 속성과 컨텍스트 속성에 같은 규칙)
+func (h *ConsoleLogHandler) writeAttr(sb *strings.Builder, a slog.Attr) {
+	if len(h.maskCols) > 0 && utils.String.ContainInSlice(h.maskCols, a.Key) {
+		fmt.Fprintf(sb, " %s=%v", a.Key, "***")
+		return
+	}
+	fmt.Fprintf(sb, " %s=%v", a.Key, a.Value.Any())
 }
 
 func (h *ConsoleLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {

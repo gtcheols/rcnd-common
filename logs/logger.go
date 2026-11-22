@@ -180,31 +180,36 @@ func (v *Logger) WithGroup(name string) *Logger {
 	return l
 }
 
-func (v *Logger) Debug(fm string, a ...any) {
+// log 는 콘솔·파일 로거에 지정한 레벨로 기록한다. ctx 의 request_id 와 속성은 핸들러가 붙인다.
+func (v *Logger) log(ctx context.Context, level slog.Level, fm string, a ...any) {
 	if v.consoleFlag && v.consoleLogger != nil {
-		v.consoleLogger.Debug(fm, a...)
+		v.consoleLogger.Log(ctx, level, fm, a...)
 	}
 	if v.fileLogger != nil {
-		v.fileLogger.Debug(fm, a...)
+		v.fileLogger.Log(ctx, level, fm, a...)
 	}
 }
 
-func (v *Logger) Info(fm string, a ...any) {
-	if v.consoleFlag && v.consoleLogger != nil {
-		v.consoleLogger.Info(fm, a...)
-	}
-	if v.fileLogger != nil {
-		v.fileLogger.Info(fm, a...)
-	}
-}
+// Debug, Info, Warn, Error 는 컨텍스트 없이 기록한다. 컨텍스트의 request_id 와 속성은 붙지 않는다.
+// a 는 slog 와 같이 키-값 쌍(또는 slog.Attr)이다.
+func (v *Logger) Debug(fm string, a ...any) { v.log(context.Background(), slog.LevelDebug, fm, a...) }
+func (v *Logger) Info(fm string, a ...any)  { v.log(context.Background(), slog.LevelInfo, fm, a...) }
+func (v *Logger) Warn(fm string, a ...any)  { v.log(context.Background(), slog.LevelWarn, fm, a...) }
+func (v *Logger) Error(fm string, a ...any) { v.log(context.Background(), slog.LevelError, fm, a...) }
 
-func (v *Logger) Error(fm string, a ...any) {
-	if v.consoleFlag && v.consoleLogger != nil {
-		v.consoleLogger.Error(fm, a...)
-	}
-	if v.fileLogger != nil {
-		v.fileLogger.Error(fm, a...)
-	}
+// DebugContext, InfoContext, WarnContext, ErrorContext 는 ctx 의 request_id 와 속성(ctxs.WithRequestID, ctxs.WithAttr)을
+// 로그에 붙여 기록한다. 콘솔과 파일 로그에 같은 규칙이 적용된다.
+func (v *Logger) DebugContext(ctx context.Context, fm string, a ...any) {
+	v.log(ctx, slog.LevelDebug, fm, a...)
+}
+func (v *Logger) InfoContext(ctx context.Context, fm string, a ...any) {
+	v.log(ctx, slog.LevelInfo, fm, a...)
+}
+func (v *Logger) WarnContext(ctx context.Context, fm string, a ...any) {
+	v.log(ctx, slog.LevelWarn, fm, a...)
+}
+func (v *Logger) ErrorContext(ctx context.Context, fm string, a ...any) {
+	v.log(ctx, slog.LevelError, fm, a...)
 }
 
 // LevelAPI 는 API 로그 전용 레벨이다. (INFO 바로 위)
