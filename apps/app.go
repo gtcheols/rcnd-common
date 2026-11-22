@@ -88,6 +88,7 @@ type appSvc struct {
 	mainDoneOnce      sync.Once
 	prepares          []PrepareHandler
 	finalizers        []FinalizeHandler
+	closeGuard        CloseGuard // 종료 허용 판단 (WithCloseGuard, app_wails.go)
 	cliBanner         string
 	runner            RunHandler
 	usage             UsageHandler

@@ -135,7 +135,7 @@ func buildLifecycleScenario(name string, opts []apps.AppOption, runner apps.RunH
 		opts = append(opts, apps.WithLoggerInitializer(apps.DefaultLoggerInitializer()), apps.WithVersion("1.2.3", "b45"), apps.WithRunAs(apps.RunAsNormal))
 
 	default:
-		return nil, nil, false
+		return buildWailsScenario(name, opts, runner)
 	}
 
 	return opts, runner, true
