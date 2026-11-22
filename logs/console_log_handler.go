@@ -92,7 +92,7 @@ func (h *ConsoleLogHandler) Handle(ctx context.Context, r slog.Record) error {
 
 // writeAttr 는 속성 하나를 " key=value" 로 쓴다. 마스킹 대상 키는 값을 ***로 바꾼다. (호출 속성과 컨텍스트 속성에 같은 규칙)
 func (h *ConsoleLogHandler) writeAttr(sb *strings.Builder, a slog.Attr) {
-	if len(h.maskCols) > 0 && utils.String.ContainInSlice(h.maskCols, a.Key) {
+	if len(h.maskCols) > 0 && utils.String.ContainInSlice(h.maskCols, maskKeyName(a.Key)) {
 		fmt.Fprintf(sb, " %s=%v", a.Key, "***")
 		return
 	}

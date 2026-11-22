@@ -144,6 +144,15 @@ func (v *Logger) SetLevel(level slog.Level) {
 	v.level.Set(level)
 }
 
+// Enabled 는 level 의 로그가 어딘가에 기록되는지 알려 준다. 값이 비싼 속성을 만들기 전에 확인하는 용도이다.
+// (최소 레벨 이상이고, 콘솔 또는 파일 출력이 켜져 있을 때 true)
+func (v *Logger) Enabled(level slog.Level) bool {
+	if level < v.level.Level() {
+		return false
+	}
+	return (v.consoleFlag && v.consoleLogger != nil) || v.fileLogger != nil
+}
+
 // Close 는 로거가 쓰던 파일 출력(OpenFile 이 돌려준 *FileWriter)을 닫는다.
 // 호출자가 직접 넘긴 다른 io.Writer 는 닫지 않는다. (os.Stdout 등을 실수로 닫지 않기 위함)
 func (v *Logger) Close() error {

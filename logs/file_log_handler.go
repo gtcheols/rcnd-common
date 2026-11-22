@@ -78,7 +78,7 @@ func (h *FileLogHandler) Handle(ctx context.Context, r slog.Record) error {
 }
 
 func maskAttr(a slog.Attr) slog.Attr {
-	switch strings.ToLower(a.Key) {
+	switch strings.ToLower(maskKeyName(a.Key)) {
 	case "email":
 		return slog.String(a.Key, maskEmail(a.Value.String()))
 	case "token", "password", "secret":
@@ -107,4 +107,12 @@ func maskInline(s string) string {
 	s = reEmail.ReplaceAllStringFunc(s, maskEmail) // email pattern
 	s = reToken.ReplaceAllString(s, "token=***")   // token pattern
 	return s
+}
+
+// maskKeyName 은 마스킹 규칙을 적용할 때 비교하는 키 이름이다. "param.password" 처럼 점으로 구분한 키는 마지막 이름("password")으로 판단한다.
+func maskKeyName(key string) string {
+	if i := strings.LastIndexByte(key, '.'); i >= 0 {
+		return key[i+1:]
+	}
+	return key
 }

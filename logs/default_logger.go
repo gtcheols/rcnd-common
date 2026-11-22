@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"sync/atomic"
 )
@@ -136,4 +137,12 @@ func API(fm string, a ...any) {
 
 func StdErr(fm string, a ...any) {
 	fmt.Fprintf(os.Stderr, fmt.Sprintf("%s\n", fm), a...)
+}
+
+// Enabled 는 기본 로거에서 level 의 로그가 기록되는지 알려 준다. 기본 로거가 없으면 false 이다.
+func Enabled(level slog.Level) bool {
+	if l := Default(); l != nil {
+		return l.Enabled(level)
+	}
+	return false
 }

@@ -224,3 +224,44 @@ func TestCtxAttrs(t *testing.T) {
 		t.Fatalf("ctx = %q, %v", id, attrs)
 	}
 }
+
+func TestMaskUsesLastNameOfDottedKey(t *testing.T) {
+	l, con, file := newTestLogger(t, WithMaskCols([]string{"phone_num", "password"}))
+	l.Info("dotted", "param.password", "p@ss", "param.phone_num", "010-1234-5678", "param.name", "kim")
+
+	m := jsonLine(t, file)
+	if m["param.password"] != "***" || m["param.name"] != "kim" {
+		t.Fatalf("file = %v", m)
+	}
+	out := con.String()
+	if strings.Contains(out, "p@ss") || strings.Contains(out, "010-1234-5678") || !strings.Contains(out, "param.name=kim") {
+		t.Fatalf("console = %q", out)
+	}
+}
+
+func TestEnabled(t *testing.T) {
+	l, _, _ := newTestLogger(t, WithLevel(slog.LevelWarn))
+	if l.Enabled(slog.LevelInfo) || !l.Enabled(slog.LevelWarn) || !l.Enabled(slog.LevelError) {
+		t.Fatal("level filter")
+	}
+	l.SetLevel(slog.LevelDebug)
+	if !l.Enabled(slog.LevelDebug) {
+		t.Fatal("after SetLevel")
+	}
+
+	// 콘솔도 파일도 없으면 어느 레벨도 기록되지 않는다
+	quiet := NewLogger(nil, WithConsoleFlag(false))
+	if quiet.Enabled(slog.LevelError) {
+		t.Fatal("no output")
+	}
+
+	SetDefault(nil)
+	if Enabled(slog.LevelError) {
+		t.Fatal("no default logger")
+	}
+	SetDefault(l)
+	t.Cleanup(func() { SetDefault(nil) })
+	if !Enabled(slog.LevelDebug) {
+		t.Fatal("default logger")
+	}
+}
