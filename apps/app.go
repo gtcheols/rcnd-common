@@ -6,28 +6,35 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/signal"
 	"strings"
 	"sync"
-	"syscall"
+	"sync/atomic"
 	"time"
 
 	"github.com/spf13/pflag"
 
+	"rcnd-proj.com/rcnd-common/ctxs"
 	"rcnd-proj.com/rcnd-common/logs"
 	"rcnd-proj.com/rcnd-common/utils"
 )
 
-type PrepareHandler func(baseAppConf *BaseAppConfVo) error
+// PrepareHandler : 설정 로딩 뒤 실행하는 초기화 핸들러. ctx 는 루트 컨텍스트이다.
+type PrepareHandler func(ctx context.Context, baseAppConf *BaseAppConf) error
 
 // LoggerInitHandler : 로거 초기화 핸들러. 모든 prepare 보다 먼저 호출된다. (WithLoggerInitializer)
-type LoggerInitHandler func(baseAppConf *BaseAppConfVo) error
-type FinalizeHandler func()
-type RunHandler func() error
+type LoggerInitHandler func(baseAppConf *BaseAppConf) error
+
+// FinalizeHandler : 종료 핸들러. ctx 는 루트 컨텍스트의 값을 유지하되 취소되지 않았고,
+// 모든 Finalizer 가 공유하는 마감(shutdown_timeout)이 있다. (루트 컨텍스트는 이미 취소된 뒤이므로 그대로 넘기지 않는다)
+type FinalizeHandler func(ctx context.Context)
+
+// RunHandler : 앱의 핵심 로직. ctx 는 루트 컨텍스트이며, 종료 요청(시그널, Stop)을 받으면 취소된다.
+type RunHandler func(ctx context.Context) error
 type UsageHandler func()
 
-// CommandRunHandler : 서브커맨드 실행 handler. 종료 코드를 지정하려면 NewExitError 로 만든 error 를 반환한다.
-type CommandRunHandler func() error
+// CommandRunHandler : 서브커맨드 실행 handler. ctx 는 루트 컨텍스트이다.
+// 종료 코드를 지정하려면 NewExitError 로 만든 error 를 반환한다.
+type CommandRunHandler func(ctx context.Context) error
 
 type FlagType string
 
@@ -36,85 +43,13 @@ const (
 	FlagTypeBool   FlagType = "bool"
 )
 
-type AppState string
 type RunType string
 type StageType string
-
-const (
-	CtxKeyInstanceID = "instance_id"
-)
-
-// application life cycle : created, preparing, running, finalizing, dead,
-const (
-	AppCreated    AppState = "CREATED"
-	AppPreparing  AppState = "PREPARING"
-	AppRunning    AppState = "RUNNING"
-	AppFinalizing AppState = "FINALIZING"
-	AppDestroyed  AppState = "DESTROYED"
-)
 
 const (
 	RunAsServer RunType = "SERVER"
 	RunAsNormal RunType = "NORMAL"
 )
-
-// 종료 코드 : CreateAndRun 이 반환하는 값. 호출자는 이 값으로 os.Exit 하면 된다.
-const (
-	ExitCodeOK      = 0   // 정상 종료
-	ExitCodeFail    = 1   // 일반 오류 (flag 정의·설정 로딩·prepare 실패, runner 가 error 만 반환한 경우 등)
-	ExitCodeUsage   = 2   // 사용법 오류 (서브커맨드 누락·알 수 없는 서브커맨드). pflag 이 잘못된 플래그에 쓰는 종료 코드(os.Exit(2))와 같은 값
-	ExitCodeSigInt  = 130 // SIGINT 수신으로 종료 (128 + 2)
-	ExitCodeSigTerm = 143 // SIGTERM 수신으로 종료 (128 + 15)
-)
-
-// ExitError : 종료 코드를 실어 나르는 error.
-// PrepareHandler, RunHandler, CommandRunHandler 가 반환하면(%w 로 감싸도 됨) CreateAndRun 이 이 코드를 종료 코드로 사용한다.
-// Err 가 nil 이면 오류가 아닌 비 0 종료(예: 부분 실패)를 뜻하며, CreateAndRun 은 (Code, nil) 을 반환한다.
-type ExitError struct {
-	Code int
-	Err  error
-}
-
-// NewExitError : 종료 코드를 지정한 error 를 만든다. err 는 nil 이어도 된다.
-func NewExitError(code int, err error) error {
-	return &ExitError{Code: code, Err: err}
-}
-
-func (e *ExitError) Error() string {
-	if e.Err == nil {
-		return fmt.Sprintf("exit code %d", e.Code)
-	}
-	return e.Err.Error()
-}
-
-func (e *ExitError) Unwrap() error { return e.Err }
-
-// resolveExit : handler 들이 반환한 error 에서 최종 (종료 코드, error) 를 정한다.
-//   - ExitError 가 있으면 그 코드와 Err 를 사용한다. 코드가 0 인데 Err 가 있으면 ExitCodeFail 로 보정한다.
-//   - 그 밖의 error 는 ExitCodeFail 이다.
-//   - error 가 없으면 fallback 을 종료 코드로 사용한다. (서버 모드의 Stop 코드 등)
-func resolveExit(err error, fallback int) (int, error) {
-	if err == nil {
-		return fallback, nil
-	}
-	var ee *ExitError
-	if errors.As(err, &ee) && ee != nil {
-		if ee.Code == ExitCodeOK && ee.Err != nil {
-			return ExitCodeFail, ee.Err
-		}
-		return ee.Code, ee.Err
-	}
-	return ExitCodeFail, err
-}
-
-// signalExitCode : 수신한 시그널에 대응하는 종료 코드 (관례 : 128 + 시그널 번호)
-// SIGTERM 이 아닌 시그널은 ExitCodeSigInt 로 처리한다. (notifySignal 은 SIGINT, SIGTERM 만 받음)
-func signalExitCode(s os.Signal) int {
-	if s == syscall.SIGTERM {
-		return ExitCodeSigTerm
-	}
-	return ExitCodeSigInt
-}
 
 const (
 	StageTypeLocal StageType = "local"
@@ -129,28 +64,35 @@ type cmdSvc struct {
 	desc      string
 	runner    CommandRunHandler
 	prepares  []PrepareHandler
-	custFlags []*custFlagVo
+	custFlags []*custFlag
 }
 
 type appSvc struct {
-	appName           string
-	appVersion        string
-	buildVersion      string
-	stage             string
-	instanceID        string
-	ctx               context.Context
-	startDt           time.Time
-	state             AppState
-	runAs             RunType
-	stopCh            chan int  // 서버 모드 정지 요청 (값은 종료 코드). 버퍼 1: 먼저 도착한 요청만 유효
-	destroyOnce       sync.Once // finalizer 는 한 번만 실행 (시그널 핸들러와 CreateAndRun 의 defer 가 모두 Destroy 를 호출)
+	appName      string
+	appVersion   string
+	buildVersion string
+	stage        string
+	instanceID   string
+	startDt      time.Time
+	runAs        RunType
+	stopCh       chan int  // 서버 모드 정지 요청 (값은 종료 코드). 버퍼 1: 먼저 도착한 요청만 유효
+	destroyOnce  sync.Once // 종료 처리는 한 번만 실행 (시그널 핸들러와 CreateAndRun 의 defer 가 모두 runShutdown 을 호출)
+
+	mu                sync.Mutex         // state, ctx, shutdownTimeout 보호 (시그널 고루틴과 메인 흐름이 함께 접근)
+	state             AppState           // 상태 (app_state.go)
+	ctx               context.Context    // 루트 컨텍스트. 3단계에서 AppInfo 를 담은 것으로 교체된다
+	cancel            context.CancelFunc // 루트 컨텍스트 취소 함수
+	shutdownTimeout   time.Duration      // Finalizer 전체가 공유하는 마감 (shutdown_timeout)
+	sigCode           atomic.Int32       // 시그널로 종료를 요청받았을 때의 종료 코드 (0 이면 시그널 없음)
+	mainDone          chan struct{}      // 메인 흐름이 Runner 를 마치면 닫힌다 (일반 모드 시그널 처리가 기다림)
+	mainDoneOnce      sync.Once
 	prepares          []PrepareHandler
 	finalizers        []FinalizeHandler
 	cliBanner         string
 	runner            RunHandler
 	usage             UsageHandler
-	custFlags         []*custFlagVo
-	custEnvs          []*custEnvVo
+	custFlags         []*custFlag
+	custEnvs          []*custEnv
 	configRequired    bool
 	hiddenFlags       []string          // WithHiddenFlags 로 지정한 공통 flag 이름 (옵션 적용이 끝난 뒤 반영)
 	commands          []*cmdSvc         // 등록된 서브커맨드
@@ -193,7 +135,7 @@ func WithFinalizer(h FinalizeHandler) AppOption {
 // 핸들러 안에서 InitLogger 를 호출하여 설정으로 초기화하며, 조건부로 켜거나(환경변수 등) 서브커맨드별로 다르게 할 수 있다.
 // 여러 번 지정하면 마지막 것만 쓴다.
 //
-//	apps.WithLoggerInitializer(func(c *apps.BaseAppConfVo) error {
+//	apps.WithLoggerInitializer(func(c *apps.BaseAppConf) error {
 //		if os.Getenv("MYAPP_DEBUG") != "1" {
 //			return nil // 로깅을 켜지 않으면 logs 는 아무것도 하지 않는다
 //		}
@@ -213,7 +155,7 @@ func WithLoggerInitializer(h LoggerInitHandler) AppOption {
 //
 // WithLoggerInitializer 를 지정하지 않으면 apps 는 logs 를 건드리지 않는다.
 func DefaultLoggerInitializer(opts ...logs.LoggerOption) LoggerInitHandler {
-	return func(conf *BaseAppConfVo) error {
+	return func(conf *BaseAppConf) error {
 		return InitLogger(conf, opts...)
 	}
 }
@@ -251,11 +193,11 @@ func WithVersion(appVersion, buildVersion string) AppOption {
 }
 
 // FlagOption : WithCustFlag, WithCmdFlag 에 넘기는 flag 속성 옵션
-type FlagOption func(*custFlagVo)
+type FlagOption func(*custFlag)
 
 // Hidden : 도움말(usage)에 표시하지 않는 flag. flag 는 그대로 등록되어 값을 받는다.
 func Hidden() FlagOption {
-	return func(f *custFlagVo) { f.hidden = true }
+	return func(f *custFlag) { f.hidden = true }
 }
 
 // WithHiddenFlags : 이미 등록된 공통 flag(내장 flag 포함)를 도움말에서 감춘다. flag 의 기본값과 동작은 바꾸지 않는다.
@@ -272,10 +214,10 @@ func WithCustFlag(flagType FlagType, flagName string, flagDefault any, flagDesc,
 		confKey = utils.String.Default(confKey, flagName)
 
 		if a.custFlags == nil {
-			a.custFlags = []*custFlagVo{}
+			a.custFlags = []*custFlag{}
 		}
 
-		var founded *custFlagVo
+		var founded *custFlag
 		for _, item := range a.custFlags {
 			if item.flagName == flagName {
 				founded = item
@@ -283,10 +225,10 @@ func WithCustFlag(flagType FlagType, flagName string, flagDefault any, flagDesc,
 		}
 
 		if founded == nil {
-			founded = &custFlagVo{}
+			founded = &custFlag{}
 			a.custFlags = append(a.custFlags, founded)
 		}
-		*founded = custFlagVo{flagType: flagType, flagName: flagName, flagDefault: flagDefault, flagDesc: flagDesc, confKey: confKey}
+		*founded = custFlag{flagType: flagType, flagName: flagName, flagDefault: flagDefault, flagDesc: flagDesc, confKey: confKey}
 		for _, opt := range flagOpts {
 			opt(founded)
 		}
@@ -296,10 +238,10 @@ func WithCustFlag(flagType FlagType, flagName string, flagDefault any, flagDesc,
 func WithCustEnv(confKey, envKey, envDesc string) AppOption {
 	return func(a *appSvc) {
 		if a.custEnvs == nil {
-			a.custEnvs = []*custEnvVo{}
+			a.custEnvs = []*custEnv{}
 		}
 
-		var founded *custEnvVo
+		var founded *custEnv
 		for _, item := range a.custEnvs {
 			if item.confKey == confKey {
 				founded = item
@@ -309,7 +251,7 @@ func WithCustEnv(confKey, envKey, envDesc string) AppOption {
 		if founded != nil {
 			founded.envKey = envKey
 		} else {
-			a.custEnvs = append(a.custEnvs, &custEnvVo{
+			a.custEnvs = append(a.custEnvs, &custEnv{
 				confKey,
 				envKey,
 				envDesc,
@@ -338,7 +280,7 @@ func WithCommand(name, desc string, runner CommandRunHandler, opts ...CommandOpt
 			desc:      desc,
 			runner:    runner,
 			prepares:  []PrepareHandler{},
-			custFlags: []*custFlagVo{},
+			custFlags: []*custFlag{},
 		}
 		for _, opt := range opts {
 			opt(c)
@@ -352,7 +294,7 @@ func WithCmdFlag(flagType FlagType, flagName string, flagDefault any, flagDesc, 
 	return func(c *cmdSvc) {
 		confKey = utils.String.Default(confKey, flagName)
 
-		var founded *custFlagVo
+		var founded *custFlag
 		for _, item := range c.custFlags {
 			if item.flagName == flagName {
 				founded = item
@@ -360,10 +302,10 @@ func WithCmdFlag(flagType FlagType, flagName string, flagDefault any, flagDesc, 
 		}
 
 		if founded == nil {
-			founded = &custFlagVo{}
+			founded = &custFlag{}
 			c.custFlags = append(c.custFlags, founded)
 		}
-		*founded = custFlagVo{flagType: flagType, flagName: flagName, flagDefault: flagDefault, flagDesc: flagDesc, confKey: confKey}
+		*founded = custFlag{flagType: flagType, flagName: flagName, flagDefault: flagDefault, flagDesc: flagDesc, confKey: confKey}
 		for _, opt := range flagOpts {
 			opt(founded)
 		}
@@ -386,13 +328,15 @@ func WithCmdPreparer(h PrepareHandler) CommandOption {
 func CreateAndRun(appName string, runner RunHandler, opts ...AppOption) (exitCode int, err error) {
 	// 반환 직전에 error 에서 종료 코드를 정한다. (Destroy defer 보다 나중에 실행됨)
 	defer func() {
-		exitCode, err = resolveExit(err, exitCode)
+		exitCode, err = resolveRunExit(app, err, exitCode)
 	}()
 
 	// CREATE
 	if app, err = createApp(appName, runner, opts...); err != nil {
 		return exitCode, err
 	}
+	// 어떤 경로로 반환하든 메인 흐름이 끝났음을 알린다. (일반 모드의 시그널 처리가 기다림)
+	defer app.finishMain()
 
 	// CONFiG
 	// init flags
@@ -420,14 +364,35 @@ func CreateAndRun(appName string, runner RunHandler, opts ...AppOption) (exitCod
 	}
 
 	// PREPARING
-	app.state = AppPreparing
+	app.advance(AppPreparing)
 	app.stage = GetConfStr("stage", "local")
 
-	baseAppConf := BaseAppConf()
+	baseAppConf := GetBaseAppConf()
+
+	// shutdown_timeout 은 duration 이어야 한다. (해석할 수 없으면 설정 오류로 시작을 중단)
+	var shutdownTimeout time.Duration
+	if shutdownTimeout, err = parseShutdownTimeout(GetConfStr("shutdown_timeout", "")); err != nil {
+		return exitCode, err
+	}
+	baseAppConf.ShutdownTimeout = shutdownTimeout
+
+	// 루트 컨텍스트 : 설정이 확정된 뒤 AppInfo 를 담는다. (취소 함수는 생성 단계에서 만든 것을 그대로 사용)
+	appID := baseAppConf.AppID
+	if appID == "" {
+		appID = app.appName
+	}
+	app.setRoot(ctxs.WithAppInfo(app.rootCtx(), ctxs.AppInfo{
+		AppID:      appID,
+		InstanceID: app.instanceID,
+		Stage:      app.stage,
+	}), shutdownTimeout)
+	ctx := app.rootCtx()
 
 	// prepares 처리중 실패 경우를 대비하여 Destroy defer 를 먼저 적용
 	// destroy 내부에서, 특정 자원을 해제할 떄에는 초기화 된 상태인지 각각 체크해야 함
 	defer Destroy()
+	// Runner 를 마치면(Destroy 보다 먼저) 시그널 처리에 알린다. 마감은 Runner 반환까지만 기다리고 Finalizer 시간은 포함하지 않는다.
+	defer app.finishMain()
 
 	// 로거 초기화 : 모든 prepare 보다 먼저 실행하여 이후 단계에서 로그를 남길 수 있게 한다.
 	if app.loggerInitializer != nil {
@@ -436,9 +401,13 @@ func CreateAndRun(appName string, runner RunHandler, opts ...AppOption) (exitCod
 		}
 	}
 
+	// 기동 로그 : 로거를 초기화한 앱만 남긴다. (logs 는 기본 로거가 없으면 아무것도 하지 않는다)
+	logs.Info("app started", "app_id", appID, "instance_id", app.instanceID, "stage", app.stage,
+		"app_name", app.appName, "app_version", app.appVersion, "build_version", app.buildVersion, "run_as", string(app.runAs))
+
 	// 생성자 실행 : 중간에 err 반환시 INIT 중단
 	for _, h := range app.prepares {
-		if err = h(baseAppConf); err != nil {
+		if err = h(ctx, baseAppConf); err != nil {
 			return exitCode, err
 		}
 	}
@@ -446,7 +415,7 @@ func CreateAndRun(appName string, runner RunHandler, opts ...AppOption) (exitCod
 	// 서브커맨드 생성자 실행 : 공통 생성자 이후
 	if app.activeCmd != nil {
 		for _, h := range app.activeCmd.prepares {
-			if err = h(baseAppConf); err != nil {
+			if err = h(ctx, baseAppConf); err != nil {
 				return exitCode, err
 			}
 		}
@@ -458,16 +427,16 @@ func CreateAndRun(appName string, runner RunHandler, opts ...AppOption) (exitCod
 	if app.activeCmd != nil {
 		run = RunHandler(app.activeCmd.runner)
 	}
+	// 이미 종료가 요청되었으면(시그널 등) STOPPING 이상이므로 RUNNING 으로 되돌리지 않는다.
+	app.advance(AppRunning)
 	if run != nil {
 		if app.runAs == RunAsServer {
-			if err = run(); err != nil {
+			if err = run(ctx); err != nil {
 				return exitCode, err
 			}
-			app.state = AppRunning
 			exitCode = WaitAsServer()
 		} else {
-			app.state = AppRunning
-			err = run()
+			err = run(ctx)
 		}
 	}
 
@@ -530,7 +499,7 @@ func (v *appSvc) applyHiddenFlags() error {
 	return nil
 }
 
-// InitLogger : 설정(BaseAppConfVo)으로 logs 기본 로거를 초기화한다. WithLoggerInitializer 핸들러 안에서 쓴다.
+// InitLogger : 설정(BaseAppConf)으로 logs 기본 로거를 초기화한다. WithLoggerInitializer 핸들러 안에서 쓴다.
 //
 //   - 콘솔 로그 : console_log (--consoleLog, APP_CONSOLE_LOG). false 이면 콘솔에 출력하지 않는다.
 //   - 파일 로그 : <log_base_path>/<log_prefix>-YYYYMMDD.log. log_base_path 의 기본값은 logs.DefaultBasePath(./logs)이고
@@ -539,7 +508,7 @@ func (v *appSvc) applyHiddenFlags() error {
 //   - opts : 위 설정 뒤에 적용되므로 덮어쓸 수 있다. (예 : logs.WithConsoleFlag(false), logs.WithLevel(slog.LevelDebug), logs.WithMaskCols)
 //   - 로그 파일은 모든 Finalizer 가 끝난 뒤 apps 가 닫는다. (Finalizer 안에서도 로그를 남길 수 있다. 직접 logs.Close 할 필요 없음)
 //   - 다시 호출하면 이전에 InitLogger 가 연 로그 파일은 닫고 새로 만든다.
-func InitLogger(conf *BaseAppConfVo, opts ...logs.LoggerOption) error {
+func InitLogger(conf *BaseAppConf, opts ...logs.LoggerOption) error {
 	if conf == nil {
 		return errors.New("apps: InitLogger: conf is nil")
 	}
@@ -590,22 +559,26 @@ func createApp(appName string, runner RunHandler, opts ...AppOption) (*appSvc, e
 	}
 
 	id := utils.NewUUID()
-	ctx := context.WithValue(context.Background(), CtxKeyInstanceID, id)
+	// 루트 컨텍스트 : 시그널이 설정 로딩 중에 도착해도 취소할 수 있도록 취소 함수는 지금 만들고, AppInfo 는 설정 확정 후 담는다.
+	ctx, cancel := context.WithCancel(context.Background())
 
 	app = &appSvc{
-		appName:    appName,
-		stage:      "local",
-		instanceID: id,
-		startDt:    time.Now(),
-		ctx:        ctx,
-		state:      AppCreated,
-		runAs:      RunAsNormal,
-		runner:     runner,
-		stopCh:     make(chan int, 1),
-		prepares:   []PrepareHandler{},
-		finalizers: []FinalizeHandler{},
-		cliBanner:  "",
-		custFlags: []*custFlagVo{
+		appName:         appName,
+		stage:           "local",
+		instanceID:      id,
+		startDt:         time.Now(),
+		ctx:             ctx,
+		cancel:          cancel,
+		shutdownTimeout: DefaultShutdownTimeout,
+		mainDone:        make(chan struct{}),
+		state:           AppCreated,
+		runAs:           RunAsNormal,
+		runner:          runner,
+		stopCh:          make(chan int, 1),
+		prepares:        []PrepareHandler{},
+		finalizers:      []FinalizeHandler{},
+		cliBanner:       "",
+		custFlags: []*custFlag{
 			{flagType: FlagTypeBool, flagName: "version", flagDefault: false, flagDesc: "version", confKey: "version"},
 			{flagType: FlagTypeBool, flagName: "consoleLog", flagDefault: true, flagDesc: "use console log", confKey: "console_log"},
 			{flagType: FlagTypeString, flagName: "configName", flagDefault: "app", flagDesc: "config file name", confKey: "config_name"},
@@ -614,13 +587,15 @@ func createApp(appName string, runner RunHandler, opts ...AppOption) (*appSvc, e
 			{flagType: FlagTypeString, flagName: "logBasePath", flagDefault: logs.DefaultBasePath, flagDesc: "log base path", confKey: "log_base_path"},
 			{flagType: FlagTypeString, flagName: "stage", flagDefault: "local", flagDesc: "runtime stage", confKey: "stage"},
 			{flagType: FlagTypeBool, flagName: "verbose", flagDefault: false, flagDesc: "verbose mode flag", confKey: "verbose"},
+			{flagType: FlagTypeString, flagName: "shutdownTimeout", flagDefault: DefaultShutdownTimeout.String(), flagDesc: "finalizers shutdown timeout (duration)", confKey: "shutdown_timeout"},
 		},
-		custEnvs: []*custEnvVo{
+		custEnvs: []*custEnv{
 			{"console_log", "APP_CONSOLE_LOG", "use console log"},
 			{"log_prefix", "APP_LOG_PREFIX", "log prefix"},
 			{"log_base_path", "APP_LOG_BASE_PATH", "log base path"},
 			{"stage", "APP_STAGE", "runtime stage"},
 			{"verbose", "APP_VERBOSE", "verbose mode flag"},
+			{"shutdown_timeout", "APP_SHUTDOWN_TIMEOUT", "finalizers shutdown timeout (duration)"},
 			{"config_path", "APP_CONFIG_PATH", "config file path"},
 			{"config_name", "APP_CONFIG_NAME", "config file name"},
 		},
@@ -640,23 +615,9 @@ func createApp(appName string, runner RunHandler, opts ...AppOption) (*appSvc, e
 		return app, err
 	}
 
-	notifySignal(func(s os.Signal) {
-		fmt.Printf("Signal received : %s\n", s.String())
-
-		fmt.Fprintf(os.Stderr, "\n========================================\n")
-		fmt.Fprintf(os.Stderr, "Destroy Application\n")
-		Destroy()
-		fmt.Fprintf(os.Stderr, "\n=========================================\n")
-
-		if app != nil && app.runAs == RunAsServer {
-			// 서버 모드 : WaitAsServer 가 정지 요청을 받아 종료 코드를 반환한다.
-			// 아직 WaitAsServer 에 도달하기 전(prepare, runner 실행 중)이어도 요청은 버퍼에 보관된다.
-			Stop(signalExitCode(s))
-		} else {
-			os.Exit(signalExitCode(s))
-		}
-
-	})
+	// 시그널 : 취소를 먼저 전파하고 메인 흐름이 정리할 시간을 준다. (app_shutdown.go 의 onSignal)
+	a := app
+	notifySignal(a.onSignal)
 
 	// .env 파일 이 있다면 로딩하여 env 에 적재 (godotenv package)
 	if err = app.initEnv(); err != nil {
@@ -746,7 +707,7 @@ func RunAs() RunType {
 // State returns the current state of application
 func State() AppState {
 	if app != nil {
-		return app.state
+		return app.getState()
 	}
 	return AppDestroyed
 }
@@ -771,79 +732,4 @@ func CliBanner() string {
 		return app.cliBanner
 	}
 	return ""
-}
-
-// Context returns the context of application
-func Context() context.Context {
-	if app != nil {
-		if app.ctx == nil {
-			app.ctx = context.Background()
-		}
-		return app.ctx
-	}
-	return context.Background()
-}
-
-// Destroy requests the termination of the application
-// finalizer 는 한 번만 실행된다. (이미 실행 중이면 끝날 때까지 기다린 뒤 반환)
-func Destroy() {
-	if app != nil {
-		app.destroyOnce.Do(func() {
-			app.state = AppFinalizing
-			for _, h := range app.finalizers {
-				h()
-			}
-			if app.ownedLogger != nil {
-				// Finalizer 에서도 로그를 남길 수 있도록 마지막에 닫는다. (다른 로거로 교체되었다면 기본 로거는 건드리지 않는다)
-				if logs.Default() == app.ownedLogger {
-					logs.SetDefault(nil)
-				}
-				app.ownedLogger.Close()
-			}
-			app.state = AppDestroyed
-		})
-	}
-}
-
-func notifySignal(h func(os.Signal)) {
-	sigs := make(chan os.Signal, 1)
-
-	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-
-	go func() {
-		sig := <-sigs
-		h(sig)
-	}()
-
-}
-
-// WaitAsServer start server move
-// Stop 이 호출될 때까지 대기하고, Stop 에 전달된 종료 코드를 반환한다.
-// (프로세스 종료는 호출자가 결정한다. CreateAndRun 은 이 코드를 그대로 반환한다.)
-func WaitAsServer() int {
-	fmt.Println("Server is running")
-
-	exitCode := ExitCodeOK
-	if app != nil {
-		exitCode = <-app.stopCh
-	}
-
-	fmt.Println("Server is stopped")
-	return exitCode
-}
-
-// Stop server
-// 서버 모드의 WaitAsServer 에 정지를 요청한다. exitCode 는 CreateAndRun 이 반환하는 종료 코드가 된다.
-// WaitAsServer 에 도달하기 전에 호출해도 막히지 않으며, 정지 요청은 한 번만 유효하다. (먼저 도착한 코드가 사용됨)
-func Stop(exitCode int) {
-	if app == nil {
-		return
-	}
-
-	select {
-	case app.stopCh <- exitCode:
-		fmt.Printf("Send STOP to server (exit code=%d)\n", exitCode)
-	default:
-		fmt.Println("STOP already requested")
-	}
 }

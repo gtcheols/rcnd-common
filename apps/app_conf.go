@@ -9,14 +9,15 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 )
 
-// custFlagVo : 애플리케이션에서 등록한 사용자 정의 커맨드라인 flag 정보
-type custFlagVo struct {
+// custFlag : 애플리케이션에서 등록한 사용자 정의 커맨드라인 flag 정보
+type custFlag struct {
 	flagType    FlagType
 	flagName    string
 	flagDefault any
@@ -25,15 +26,15 @@ type custFlagVo struct {
 	hidden      bool // true 면 도움말(usage)에 표시하지 않는다. flag 자체는 등록되어 값을 받는다.
 }
 
-// custEnvVo : 환경변수(envKey)와 설정 키(confKey)의 매핑 정보
-type custEnvVo struct {
+// custEnv : 환경변수(envKey)와 설정 키(confKey)의 매핑 정보
+type custEnv struct {
 	confKey string
 	envKey  string
 	envDesc string
 }
 
-// BaseAppConfVo : 모든 애플리케이션이 공통으로 사용하는 기본 설정
-type BaseAppConfVo struct {
+// BaseAppConf : 모든 애플리케이션이 공통으로 사용하는 기본 설정
+type BaseAppConf struct {
 	AppID       string    `json:"app_id" yaml:"app_id"`
 	Stage       StageType `json:"stage" yaml:"stage"`
 	InstanceID  string    `json:"instance_id" yaml:"instance_id"`
@@ -44,11 +45,14 @@ type BaseAppConfVo struct {
 	Verbose     bool      `json:"verbose" yaml:"verbose"`
 	LogBasePath string    `json:"log_base_path" yaml:"log_base_path"`
 	LogPrefix   string    `json:"log_prefix" yaml:"log_prefix"`
+
+	// ShutdownTimeout : Finalizer 전체가 공유하는 마감 (shutdown_timeout)
+	ShutdownTimeout time.Duration `json:"shutdown_timeout" yaml:"shutdown_timeout"`
 }
 
-// BaseAppConf : viper 에 로드된 설정에서 공통 기본 설정을 읽어 반환 (값이 없으면 기본값 사용)
-func BaseAppConf() *BaseAppConfVo {
-	ret := &BaseAppConfVo{}
+// GetBaseAppConf : viper 에 로드된 설정에서 공통 기본 설정을 읽어 반환 (값이 없으면 기본값 사용)
+func GetBaseAppConf() *BaseAppConf {
+	ret := &BaseAppConf{}
 
 	ret.AppID = GetConfStr("app_id", "")
 	ret.Stage = StageType(GetConfStr("stage", "local"))
@@ -60,6 +64,11 @@ func BaseAppConf() *BaseAppConfVo {
 	ret.Verbose = GetConfBool("verbose", false)
 	ret.LogBasePath = GetConfStr("log_base_path", "")
 	ret.LogPrefix = GetConfStr("log_prefix", "")
+	if d, err := parseShutdownTimeout(GetConfStr("shutdown_timeout", "")); err == nil {
+		ret.ShutdownTimeout = d
+	} else {
+		ret.ShutdownTimeout = DefaultShutdownTimeout // 잘못된 값은 CreateAndRun 이 시작 단계에서 오류로 중단한다
+	}
 
 	return ret
 }
@@ -85,12 +94,12 @@ func (v *appSvc) initEnv() error {
 }
 
 // activeFlags : 현재 실행에서 pflag 에 등록되는 flag 목록 (공통 flag + 선택된 서브커맨드의 flag)
-func (v *appSvc) activeFlags() []*custFlagVo {
+func (v *appSvc) activeFlags() []*custFlag {
 	if v.activeCmd == nil {
 		return v.custFlags
 	}
 
-	flags := make([]*custFlagVo, 0, len(v.custFlags)+len(v.activeCmd.custFlags))
+	flags := make([]*custFlag, 0, len(v.custFlags)+len(v.activeCmd.custFlags))
 	flags = append(flags, v.custFlags...)
 	flags = append(flags, v.activeCmd.custFlags...)
 
@@ -122,7 +131,7 @@ func (v *appSvc) selectCommand(args []string) error {
 // 서브커맨드가 선택된 경우 해당 서브커맨드의 flag 도 등록한다. flag 정의 오류(기본값 타입 불일치 등)는 error 로 반환한다.
 func (v *appSvc) initFlags() error {
 	if v.custFlags == nil {
-		v.custFlags = []*custFlagVo{}
+		v.custFlags = []*custFlag{}
 	}
 
 	// 서브커맨드 선택

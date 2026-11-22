@@ -62,9 +62,9 @@ func ready() {
 func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 	opts := []apps.AppOption{
 		apps.WithConfigRequired(false),
-		apps.WithFinalizer(func() { fmt.Println("finalize") }),
+		apps.WithFinalizer(func(context.Context) { fmt.Println("finalize") }),
 	}
-	runner := apps.RunHandler(func() error { return nil })
+	runner := apps.RunHandler(func(context.Context) error { return nil })
 
 	server := func() { opts = append(opts, apps.WithRunAs(apps.RunAsServer)) }
 
@@ -73,19 +73,21 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 
 	// ----- 종료 코드 -----
 	case "runner-3":
-		runner = func() error { return apps.NewExitError(3, nil) }
+		runner = func(context.Context) error { return apps.NewExitError(3, nil) }
 	case "runner-0-err":
-		runner = func() error { return errors.New("runner failed") }
+		runner = func(context.Context) error { return errors.New("runner failed") }
 	case "runner-4-err":
-		runner = func() error { return apps.NewExitError(4, errors.New("runner failed")) }
+		runner = func(context.Context) error { return apps.NewExitError(4, errors.New("runner failed")) }
 	case "runner-wrapped-6": // %w 로 감싸도 코드가 보존됨
-		runner = func() error { return fmt.Errorf("wrap: %w", apps.NewExitError(6, errors.New("inner"))) }
+		runner = func(context.Context) error { return fmt.Errorf("wrap: %w", apps.NewExitError(6, errors.New("inner"))) }
 	case "runner-exit0-err": // 코드 0 + Err 는 ExitCodeFail 로 보정
-		runner = func() error { return apps.NewExitError(0, errors.New("runner failed")) }
+		runner = func(context.Context) error { return apps.NewExitError(0, errors.New("runner failed")) }
 	case "prepare-exit-5":
-		opts = append(opts, apps.WithPreparer(func(*apps.BaseAppConfVo) error { return apps.NewExitError(5, errors.New("prepare failed")) }))
+		opts = append(opts, apps.WithPreparer(func(context.Context, *apps.BaseAppConf) error {
+			return apps.NewExitError(5, errors.New("prepare failed"))
+		}))
 	case "prepare-fail":
-		opts = append(opts, apps.WithPreparer(func(*apps.BaseAppConfVo) error { return errors.New("prepare failed") }))
+		opts = append(opts, apps.WithPreparer(func(context.Context, *apps.BaseAppConf) error { return errors.New("prepare failed") }))
 	case "bad-flag-default":
 		opts = append(opts, apps.WithCustFlag(apps.FlagTypeBool, "x", "notbool", "x", ""))
 	case "config-required":
@@ -93,44 +95,52 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 
 	// ----- 시그널 : 비서버 -----
 	case "sleep":
-		runner = func() error { ready(); time.Sleep(15 * time.Second); return nil }
+		runner = func(ctx context.Context) error { // 시그널이 오면 루트 컨텍스트가 취소되어 Runner 가 반환한다
+			ready()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(15 * time.Second):
+				return nil
+			}
+		}
 
 	// ----- 시그널·Stop : 서버 -----
 	case "server-wait": // WaitAsServer 에서 대기
 		server()
-		runner = func() error { ready(); return nil }
+		runner = func(context.Context) error { ready(); return nil }
 	case "server-slow-prepare": // prepare 실행 중에 시그널
 		server()
-		opts = append(opts, apps.WithPreparer(func(*apps.BaseAppConfVo) error {
+		opts = append(opts, apps.WithPreparer(func(context.Context, *apps.BaseAppConf) error {
 			ready()
 			time.Sleep(500 * time.Millisecond)
 			return nil
 		}))
 	case "server-slow-runner": // runner 실행 중에 시그널
 		server()
-		runner = func() error { ready(); time.Sleep(500 * time.Millisecond); return nil }
+		runner = func(context.Context) error { ready(); time.Sleep(500 * time.Millisecond); return nil }
 	case "server-stop0":
 		server()
-		runner = func() error {
+		runner = func(context.Context) error {
 			time.AfterFunc(200*time.Millisecond, func() { apps.Stop(0) })
 			return nil
 		}
 	case "server-stop7": // 먼저 도착한 코드가 사용됨
 		server()
-		runner = func() error {
+		runner = func(context.Context) error {
 			time.AfterFunc(200*time.Millisecond, func() { apps.Stop(7); apps.Stop(9) })
 			return nil
 		}
 	case "server-early-stop": // WaitAsServer 도달 전에 Stop
 		server()
-		runner = func() error {
+		runner = func(context.Context) error {
 			apps.Stop(5)
 			time.Sleep(200 * time.Millisecond)
 			return nil
 		}
 	case "server-double-early-stop": // WaitAsServer 도달 전에 Stop 을 두 번 : 두 번째는 막히지 않고 무시되어야 함
 		server()
-		runner = func() error {
+		runner = func(context.Context) error {
 			apps.Stop(5)
 			apps.Stop(6)
 			ready()
@@ -138,15 +148,15 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 		}
 	case "server-runner-err": // error 를 반환하면 대기하지 않고 종료
 		server()
-		runner = func() error { return apps.NewExitError(2, errors.New("runner failed")) }
+		runner = func(context.Context) error { return apps.NewExitError(2, errors.New("runner failed")) }
 
 	// ----- 서브커맨드 -----
 	case "commands":
 		runner = nil
 		opts = append(opts,
-			apps.WithPreparer(func(*apps.BaseAppConfVo) error { fmt.Println("prepare:common"); return nil }),
+			apps.WithPreparer(func(context.Context, *apps.BaseAppConf) error { fmt.Println("prepare:common"); return nil }),
 			apps.WithCommand("apply", "apply tags",
-				func() error {
+				func(context.Context) error {
 					fmt.Printf("run:apply data=%q dry=%v verbose=%v args=%v cmd=%s\n",
 						apps.GetConfStr("data", ""), apps.GetConfBool("dry_run", false),
 						apps.GetConfBool("verbose", false), apps.CommandArgs(), apps.CommandName())
@@ -163,7 +173,7 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 				apps.WithCmdFlag(apps.FlagTypeString, "data", "", "csv path", ""),
 				apps.WithCmdFlag(apps.FlagTypeString, "mode", "", "test mode", ""),
 				apps.WithCmdFlag(apps.FlagTypeBool, "dry-run", false, "preview only", "dry_run"),
-				apps.WithCmdPreparer(func(*apps.BaseAppConfVo) error {
+				apps.WithCmdPreparer(func(context.Context, *apps.BaseAppConf) error {
 					fmt.Println("prepare:apply")
 					if apps.GetConfStr("mode", "") == "prepare-fail" {
 						return errors.New("apply prepare failed")
@@ -171,13 +181,13 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 					return nil
 				})),
 			apps.WithCommand("copy", "copy files",
-				func() error {
+				func(context.Context) error {
 					fmt.Printf("run:copy tag=%q dry=%v\n", apps.GetConfStr("tag", ""), apps.GetConfBool("dry_run", false))
 					return nil
 				},
 				apps.WithCmdFlag(apps.FlagTypeString, "tag", "", "tag key", ""),
 				apps.WithCmdFlag(apps.FlagTypeBool, "dry-run", false, "preview only", "dry_run"),
-				apps.WithCmdPreparer(func(*apps.BaseAppConfVo) error { fmt.Println("prepare:copy"); return nil })),
+				apps.WithCmdPreparer(func(context.Context, *apps.BaseAppConf) error { fmt.Println("prepare:copy"); return nil })),
 		)
 
 	// ----- 숨김 flag -----
@@ -187,7 +197,7 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 			apps.WithHiddenFlags("configName", "stage", "version"),
 			apps.WithCustFlag(apps.FlagTypeString, "extra", "", "extra common flag", "extra", apps.Hidden()),
 			apps.WithCommand("apply", "apply tags",
-				func() error {
+				func(context.Context) error {
 					fmt.Printf("run:apply stage=%q extra=%q secret=%q data=%q\n",
 						apps.GetConfStr("stage", ""), apps.GetConfStr("extra", ""), apps.GetConfStr("secret", ""), apps.GetConfStr("data", ""))
 					return nil
@@ -197,40 +207,40 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 	case "hidden-unknown":
 		runner = nil
 		opts = append(opts, apps.WithHiddenFlags("nope"),
-			apps.WithCommand("a", "a", func() error { return nil }))
+			apps.WithCommand("a", "a", func(context.Context) error { return nil }))
 	case "hidden-order": // WithHiddenFlags 가 WithCustFlag 재정의보다 앞에 있어도 숨겨져야 한다
 		runner = nil
 		opts = append(opts,
 			apps.WithHiddenFlags("stage"),
 			apps.WithCustFlag(apps.FlagTypeString, "stage", "local", "runtime stage", "stage"),
-			apps.WithCommand("a", "a", func() error { return nil }))
+			apps.WithCommand("a", "a", func(context.Context) error { return nil }))
 
 	// ----- 서브커맨드 등록 오류 -----
 	case "cmd-dup":
 		runner = nil
-		noop := func() error { return nil }
+		noop := func(context.Context) error { return nil }
 		opts = append(opts, apps.WithCommand("a", "a", noop), apps.WithCommand("a", "again", noop))
 	case "cmd-flag-conflict": // 공통 flag(verbose) 와 이름 충돌
 		runner = nil
-		opts = append(opts, apps.WithCommand("a", "a", func() error { return nil },
+		opts = append(opts, apps.WithCommand("a", "a", func(context.Context) error { return nil },
 			apps.WithCmdFlag(apps.FlagTypeBool, "verbose", false, "dup", "")))
 	case "cmd-confkey-conflict": // 공통 설정 키(stage)와 충돌
 		runner = nil
-		opts = append(opts, apps.WithCommand("a", "a", func() error { return nil },
+		opts = append(opts, apps.WithCommand("a", "a", func(context.Context) error { return nil },
 			apps.WithCmdFlag(apps.FlagTypeString, "my-stage", "", "dup key", "stage")))
 	case "cmd-with-runner": // runner 와 commands 동시 사용
-		opts = append(opts, apps.WithCommand("a", "a", func() error { return nil }))
+		opts = append(opts, apps.WithCommand("a", "a", func(context.Context) error { return nil }))
 	case "cmd-bad-name":
 		runner = nil
-		opts = append(opts, apps.WithCommand("-bad", "bad", func() error { return nil }))
+		opts = append(opts, apps.WithCommand("-bad", "bad", func(context.Context) error { return nil }))
 	case "cmd-nil-runner":
 		runner = nil
 		opts = append(opts, apps.WithCommand("a", "a", nil))
 
 	// ----- 기본 환경변수 (custEnvs) -----
 	case "conf-dump": // 공통 설정값을 출력한다
-		runner = func() error {
-			c := apps.BaseAppConf()
+		runner = func(context.Context) error {
+			c := apps.GetBaseAppConf()
 			fmt.Printf("CONF console_log=%v log_prefix=%q log_base_path=%q stage=%q verbose=%v config_path=%q config_name=%q\n",
 				c.ConsoleLog, c.LogPrefix, c.LogBasePath, c.Stage, c.Verbose, c.ConfigPath, c.ConfigName)
 			fmt.Printf("CONFVAL from_file=%q\n", apps.GetConfStr("from_file", "none"))
@@ -240,18 +250,18 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 	// ----- 로거 초기화 핸들러 (WithLoggerInitializer, InitLogger) -----
 	case "loginit-order": // prepare 를 먼저 등록해도 로거 초기화가 항상 먼저 실행된다
 		opts = append(opts,
-			apps.WithPreparer(func(*apps.BaseAppConfVo) error { logs.Info("early-prepare"); return nil }),
-			apps.WithLoggerInitializer(func(c *apps.BaseAppConfVo) error { return apps.InitLogger(c) }),
+			apps.WithPreparer(func(context.Context, *apps.BaseAppConf) error { logs.Info("early-prepare"); return nil }),
+			apps.WithLoggerInitializer(func(c *apps.BaseAppConf) error { return apps.InitLogger(c) }),
 		)
-		runner = func() error { logs.Info("runner-info"); return nil }
+		runner = func(context.Context) error { logs.Info("runner-info"); return nil }
 	case "loginit-conditional": // 환경변수가 있을 때만 켠다
-		opts = append(opts, apps.WithLoggerInitializer(func(c *apps.BaseAppConfVo) error {
+		opts = append(opts, apps.WithLoggerInitializer(func(c *apps.BaseAppConf) error {
 			if os.Getenv("LOGINIT_ON") != "1" {
 				return nil
 			}
 			return apps.InitLogger(c, logs.WithConsoleFlag(false), logs.WithLevel(slog.LevelDebug))
 		}))
-		runner = func() error {
+		runner = func(context.Context) error {
 			logs.Debug("runner-debug")
 			fmt.Println("default-logger-nil", logs.Default() == nil)
 			return nil
@@ -259,21 +269,21 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 	case "loginit-command": // 서브커맨드별로 다르게 초기화한다
 		runner = nil
 		opts = append(opts,
-			apps.WithLoggerInitializer(func(c *apps.BaseAppConfVo) error {
+			apps.WithLoggerInitializer(func(c *apps.BaseAppConf) error {
 				if apps.CommandName() != "a" {
 					return nil
 				}
 				return apps.InitLogger(c)
 			}),
-			apps.WithCommand("a", "a", func() error { logs.Info("cmd-a-log"); return nil }),
-			apps.WithCommand("b", "b", func() error { logs.Info("cmd-b-log"); return nil }),
+			apps.WithCommand("a", "a", func(context.Context) error { logs.Info("cmd-a-log"); return nil }),
+			apps.WithCommand("b", "b", func(context.Context) error { logs.Info("cmd-b-log"); return nil }),
 		)
 	case "loginit-error":
-		opts = append(opts, apps.WithLoggerInitializer(func(*apps.BaseAppConfVo) error { return errors.New("init failed") }))
-		runner = func() error { fmt.Println("runner-ran"); return nil }
+		opts = append(opts, apps.WithLoggerInitializer(func(*apps.BaseAppConf) error { return errors.New("init failed") }))
+		runner = func(context.Context) error { fmt.Println("runner-ran"); return nil }
 	case "loginit-twice": // 다시 호출하면 이전 파일은 닫고 새 파일을 쓴다
 		opts = append(opts,
-			apps.WithLoggerInitializer(func(c *apps.BaseAppConfVo) error {
+			apps.WithLoggerInitializer(func(c *apps.BaseAppConf) error {
 				if err := apps.InitLogger(c); err != nil {
 					return err
 				}
@@ -282,35 +292,39 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 				c2.LogPrefix = "second"
 				return apps.InitLogger(&c2)
 			}),
-			apps.WithFinalizer(func() { logs.Info("finalizer-log") }),
+			apps.WithFinalizer(func(context.Context) { logs.Info("finalizer-log") }),
 		)
-		runner = func() error { logs.Info("m2"); return nil }
+		runner = func(context.Context) error { logs.Info("m2"); return nil }
 
 	// ----- 기본 로거 초기화 핸들러 (DefaultLoggerInitializer) -----
 	case "loginit-default": // 콘솔 로그는 stdout 으로 (테스트에서 구분하기 위해 LOG: 접두어 없이 메시지로 확인)
 		opts = append(opts,
 			apps.WithLoggerInitializer(apps.DefaultLoggerInitializer()),
-			apps.WithPreparer(func(*apps.BaseAppConfVo) error { logs.Info("prepare-log"); return nil }),
-			apps.WithFinalizer(func() { logs.Info("finalizer-log") }),
+			apps.WithPreparer(func(context.Context, *apps.BaseAppConf) error { logs.Info("prepare-log"); return nil }),
+			apps.WithFinalizer(func(context.Context) { logs.Info("finalizer-log") }),
 		)
-		runner = func() error { logs.Info("runner-info"); logs.Debug("runner-debug"); return nil }
+		runner = func(context.Context) error { logs.Info("runner-info"); logs.Debug("runner-debug"); return nil }
 	case "loginit-default-stderr": // 콘솔 출력 대상을 stderr 로 바꾼다
 		opts = append(opts, apps.WithLoggerInitializer(apps.DefaultLoggerInitializer(logs.WithConsoleWriter(os.Stderr))))
-		runner = func() error { logs.Info("runner-info"); return nil }
+		runner = func(context.Context) error { logs.Info("runner-info"); return nil }
 	case "loginit-default-prepare-fail": // prepare 실패여도 로그 파일이 닫히고 종료한다
-		opts = append(opts, apps.WithLoggerInitializer(apps.DefaultLoggerInitializer()), apps.WithPreparer(func(*apps.BaseAppConfVo) error {
+		opts = append(opts, apps.WithLoggerInitializer(apps.DefaultLoggerInitializer()), apps.WithPreparer(func(context.Context, *apps.BaseAppConf) error {
 			logs.Info("prepare-log")
 			return errors.New("prepare failed")
 		}))
 	case "no-loginit": // WithLoggerInitializer 가 없으면 apps 는 logs 를 건드리지 않는다
-		runner = func() error {
+		runner = func(context.Context) error {
 			logs.Info("runner-info")
 			fmt.Println("default-logger-nil", logs.Default() == nil)
 			return nil
 		}
 
 	default:
-		panic("unknown scenario: " + name)
+		o, r, ok := buildLifecycleScenario(name, opts, runner)
+		if !ok {
+			panic("unknown scenario: " + name)
+		}
+		opts, runner = o, r
 	}
 
 	return opts, runner
