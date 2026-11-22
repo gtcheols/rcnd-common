@@ -27,48 +27,47 @@ func BenchmarkStdWithTimeout(b *testing.B) {
 	}
 }
 
-func BenchmarkChild_NoOptions(b *testing.B) {
+func BenchmarkNewChild_NoOptions(b *testing.B) {
 	parent := context.Background()
 	b.ReportAllocs()
 	for b.Loop() {
-		_, cancel := ctxs.Child(parent)
+		_, cancel := ctxs.NewChild(parent)
 		cancel()
 	}
 }
 
-func BenchmarkChild_Timeout(b *testing.B) {
+func BenchmarkNewChild_Timeout(b *testing.B) {
 	parent := context.Background()
 	b.ReportAllocs()
 	for b.Loop() {
-		_, cancel := ctxs.Child(parent, ctxs.Timeout(time.Hour))
+		_, cancel := ctxs.NewChild(parent, ctxs.ChildTimeout(time.Hour))
 		cancel()
 	}
 }
 
-func BenchmarkChild_TimeoutAndAttr(b *testing.B) {
+func BenchmarkNewChild_WithAttrAndTimeout(b *testing.B) {
 	parent := ctxs.WithAttr(context.Background(), "a", 1)
 	b.ReportAllocs()
 	for b.Loop() {
-		_, cancel := ctxs.Child(parent, ctxs.Timeout(time.Hour), ctxs.Attr("module", "sync"))
+		_, cancel := ctxs.NewChild(ctxs.WithAttr(parent, "module", "sync"), ctxs.ChildTimeout(time.Hour))
 		cancel()
 	}
 }
 
-// NFR-P2: 값 조회
-func BenchmarkValue(b *testing.B) {
-	k := ctxs.NewKey[int]("k")
-	ctx := ctxs.WithValue(context.Background(), k, 1)
+// NFR-P2: 값 조회 (앱 정보)
+func BenchmarkGetAppInfo(b *testing.B) {
+	ctx := ctxs.WithAppInfo(context.Background(), ctxs.AppInfo{AppID: "app"})
 	for range 5 { // 조회 경로가 깊은 경우
-		ctx, _ = ctxs.Child(ctx)
+		ctx, _ = ctxs.NewChild(ctx)
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		ctxs.Value(ctx, k)
+		ctxs.GetAppInfo(ctx)
 	}
 }
 
 func BenchmarkRequestID(b *testing.B) {
-	ctx := ctxs.NewRequest(context.Background(), ctxs.WithRequestID("r1"))
+	ctx := ctxs.WithRequestID(context.Background(), "r1")
 	b.ReportAllocs()
 	for b.Loop() {
 		ctxs.RequestID(ctx)
@@ -83,10 +82,10 @@ func BenchmarkAttrs(b *testing.B) {
 	}
 }
 
-func BenchmarkNewRequest(b *testing.B) {
+func BenchmarkWithRequestID(b *testing.B) {
 	parent := context.Background()
 	b.ReportAllocs()
 	for b.Loop() {
-		ctxs.NewRequest(parent)
+		ctxs.WithRequestID(parent, "")
 	}
 }

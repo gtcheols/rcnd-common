@@ -9,8 +9,8 @@ type ctxSvc struct {
 
 // Ctx 는 문자열 키로 컨텍스트 값을 꺼내는 도우미이다.
 //
-// Deprecated: ctxs.Key[T] 와 ctxs.Value 를 사용한다. 타입 있는 키는 다른 패키지의 키와 충돌하지 않는다.
-// 다음 공개 버전에서 제거한다.
+// Deprecated: 표준 context.WithValue 와 자기 패키지의 비공개 키 타입을 사용한다. 문자열 키는 다른 패키지의 키와 충돌할 수 있다.
+// 앱 정보와 요청 ID 는 ctxs 패키지의 함수로 다룬다. 다음 공개 버전에서 제거한다.
 var Ctx = ctxSvc{}
 
 func (ctxSvc) GetStr(ctx context.Context, key string) (string, bool) {

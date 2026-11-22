@@ -3,20 +3,19 @@ package ctxs
 import (
 	"context"
 	"log/slog"
+	"slices"
 )
 
 type attrsKeyType struct{ _ byte }
 
 var attrsKey = &attrsKeyType{}
 
-// reserved 는 컨텍스트 속성으로 추가할 수 없는 키이다.
+// reservedKeys 는 컨텍스트 속성으로 추가할 수 없는 키이다.
 // 별도로 관리되는 값(요청 ID, 앱 정보)이 로그에 중복되는 것을 막기 위함이다.
+var reservedKeys = []string{"request_id", "app_id", "instance_id", "stage"}
+
 func reserved(key string) bool {
-	switch key {
-	case "request_id", "app_id", "instance_id", "stage":
-		return true
-	}
-	return false
+	return slices.Contains(reservedKeys, key)
 }
 
 // WithAttr 는 로그에 붙일 속성을 추가한 하위 컨텍스트를 반환한다. 추가한 속성은 상위 컨텍스트에는 보이지 않는다.
