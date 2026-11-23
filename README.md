@@ -91,6 +91,7 @@ func run(ctx context.Context) error { /* ctx 는 종료 시그널로 취소된�
 - 종료 처리는 한 곳으로 모여 시그널, `Stop`, 정상 종료가 겹쳐도 Finalizer는 한 번만 실행된다. Finalizer는 취소되지 않은 컨텍스트로 `shutdown_timeout`(기본 30초) 안에 끝나야 하며, 넘으면 경고만 남기고 강제 중단하지 않는다.
 - 서브커맨드는 `apps.WithCommand`로 등록한다.
 - Wails 같은 GUI 런타임은 `apps.WithCloseGuard`, `apps.CanClose(reason)`, `apps.Shutdown()`으로 종료를 연결한다(Wails를 import하지 않는다).
+- iOS(iPadOS) 앱은 호출자가 `os.Args`를 통제하지 못하고 시스템 인자(`-NSDocumentRevisionsDebugMode YES` 등)가 붙을 수 있다. 기본 동작은 알 수 없는 flag에서 종료하므로 `apps.WithArgs(nil)`로 프로세스 인자를 파싱하지 않게 한다. 로그 경로(기본 `./logs`)는 `WithLoggerInitializer` 안에서 `c.LogBasePath`로 앱 샌드박스 경로로 바꾼다. Wails는 iOS에서 `OnShutdown`을 호출하지 않으므로 `ApplicationWillTerminate` 이벤트에도 `apps.Shutdown()`을 연결하되, 이 이벤트가 오지 않을 수 있어 Finalizer에 의존하지 않도록 설계한다. 자세한 내용은 `apps` 패키지 문서를 본다.
 
 ## ctxs: 요청 컨텍스트
 

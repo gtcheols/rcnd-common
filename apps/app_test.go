@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/pflag"
+
 	"github.com/gtcheols/rcnd-common/apps"
 	"github.com/gtcheols/rcnd-common/logs"
 )
@@ -304,6 +306,17 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 			apps.WithFinalizer(func(context.Context) { logs.Info("finalizer-log") }),
 		)
 		runner = func(context.Context) error { logs.Info("runner-info"); logs.Debug("runner-debug"); return nil }
+	case "loginit-sandbox": // 핸들러가 로그 경로를 앱 샌드박스 경로로 바꾼다 (iOS 처럼 cwd 에 쓸 수 없는 환경)
+		opts = append(opts,
+			apps.WithArgs(nil),
+			apps.WithLoggerInitializer(func(c *apps.BaseAppConf) error {
+				c.LogBasePath = os.Getenv("APPS_TEST_LOGDIR")
+				return apps.InitLogger(c)
+			}))
+		runner = func(context.Context) error { logs.Info("runner-info"); return nil }
+	case "loginit-none": // 로거를 만들지 않는다. 로그 호출은 아무것도 하지 않고, 로그 디렉터리도 만들지 않는다
+		opts = append(opts, apps.WithArgs(nil), apps.WithLoggerInitializer(func(*apps.BaseAppConf) error { return nil }))
+		runner = func(context.Context) error { logs.Info("runner-info"); return nil }
 	case "loginit-default-stderr": // 콘솔 출력 대상을 stderr 로 바꾼다
 		opts = append(opts, apps.WithLoggerInitializer(apps.DefaultLoggerInitializer(logs.WithConsoleWriter(os.Stderr))))
 		runner = func(context.Context) error { logs.Info("runner-info"); return nil }
@@ -318,6 +331,28 @@ func buildScenario(name string) ([]apps.AppOption, apps.RunHandler) {
 			fmt.Println("default-logger-nil", logs.Default() == nil)
 			return nil
 		}
+
+	// ----- WithArgs : 프로세스 인자를 파싱하지 않는 앱 (iOS 등) -----
+	case "args-none": // 인자를 파싱하지 않는다
+		opts = append(opts, apps.WithArgs(nil))
+		runner = func(context.Context) error {
+			fmt.Printf("run:args verbose=%v positional=%v\n", apps.GetConfBool("verbose", false), pflagArgs())
+			return nil
+		}
+	case "args-explicit": // 지정한 인자만 파싱한다
+		opts = append(opts, apps.WithArgs([]string{"--verbose"}))
+		runner = func(context.Context) error {
+			fmt.Printf("run:args verbose=%v positional=%v\n", apps.GetConfBool("verbose", false), pflagArgs())
+			return nil
+		}
+	case "args-command": // 서브커맨드도 지정한 인자로 선택한다
+		opts = append(opts, apps.WithArgs([]string{"go", "--dry-run"}), apps.WithCommand("go", "go command",
+			func(context.Context) error {
+				fmt.Printf("run:go cmd=%s dry=%v\n", apps.CommandName(), apps.GetConfBool("dry_run", false))
+				return nil
+			},
+			apps.WithCmdFlag(apps.FlagTypeBool, "dry-run", false, "preview only", "dry_run")))
+		runner = nil
 
 	default:
 		o, r, ok := buildLifecycleScenario(name, opts, runner)
@@ -383,10 +418,21 @@ func startScenario(t *testing.T, scenario string, args ...string) *proc {
 // startScenarioEnv : startScenario 에 환경변수(KEY=VALUE)를 추가로 전달한다.
 func startScenarioEnv(t *testing.T, scenario string, env []string, args ...string) *proc {
 	t.Helper()
+	return startScenarioFull(t, t.TempDir(), scenario, env, args...)
+}
+
+// startScenarioIn : 지정한 디렉터리를 작업 디렉터리로 실행한다.
+func startScenarioIn(t *testing.T, dir, scenario string, args ...string) *proc {
+	t.Helper()
+	return startScenarioFull(t, dir, scenario, nil, args...)
+}
+
+func startScenarioFull(t *testing.T, dir, scenario string, env []string, args ...string) *proc {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestHelperProcess$")
-	cmd.Dir = t.TempDir() // 설정 파일·.env 없는 빈 디렉터리에서 실행
+	cmd.Dir = dir // 설정 파일·.env 없는 빈 디렉터리에서 실행
 	cmd.Env = append(os.Environ(),
 		envHelper+"=1",
 		envScenario+"="+scenario,
@@ -1178,5 +1224,74 @@ func TestInitLoggerTwiceClosesPrevious(t *testing.T) {
 	}
 	if !strings.Contains(second, "m2") || !strings.Contains(second, "finalizer-log") {
 		t.Fatalf("second file:\n%s", second)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// WithArgs : 호출자가 프로세스 인자를 통제하지 못하는 환경 (iOS 앱 등)
+// ---------------------------------------------------------------------------
+
+func pflagArgs() []string { return pflag.Args() }
+
+// 기본 동작은 알 수 없는 flag 에서 pflag 가 프로세스를 종료 코드 2 로 끝낸다. (WithArgs 가 필요한 이유)
+func TestUnknownProcessArgExitsByDefault(t *testing.T) {
+	r := run(t, "ok", "-NSDocumentRevisionsDebugMode", "YES")
+	requireExit(t, r, apps.ExitCodeUsage)
+	requireContains(t, r.stderr, "unknown shorthand flag", "stderr")
+}
+
+func TestWithArgsIgnoresProcessArgs(t *testing.T) {
+	// Xcode, simctl, devicectl 이 붙이는 시스템 인자와 알 수 없는 flag 가 있어도 시작한다.
+	tests := [][]string{
+		{"-NSDocumentRevisionsDebugMode", "YES"},
+		{"-NSShowNonLocalizedStrings", "YES"}, // 'h' 를 포함한 단축 flag 묶음이라 인자를 무시하는 방식으로는 도움말 종료가 된다
+		{"-AppleLanguages", "(en)", "-foo", "bar", "--unknown"},
+		{"--help"},
+		{"--version"},
+	}
+	for _, args := range tests {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			r := run(t, "args-none", args...)
+			requireExit(t, r, 0)
+			requireContains(t, r.stdout, "run:args verbose=false positional=[]", "stdout")
+		})
+	}
+}
+
+func TestWithArgsParsesGivenArgsOnly(t *testing.T) {
+	r := run(t, "args-explicit", "-foo", "bar", "--version")
+	requireExit(t, r, 0)
+	requireContains(t, r.stdout, "run:args verbose=true positional=[]", "stdout")
+}
+
+func TestWithArgsSelectsCommand(t *testing.T) {
+	r := run(t, "args-command", "-NSDocumentRevisionsDebugMode", "YES")
+	requireExit(t, r, 0)
+	requireContains(t, r.stdout, "run:go cmd=go dry=true", "stdout")
+}
+
+// 서브커맨드가 없는 앱에 위치 인자가 남아도 오류 없이 시작한다.
+func TestPositionalArgsWithoutCommand(t *testing.T) {
+	r := run(t, "ok", "extra1", "extra2")
+	requireExit(t, r, 0)
+	requireContains(t, r.stdout, "code=0 err=<nil>", "stdout")
+}
+
+// 로그 경로는 핸들러 안에서 BaseAppConf.LogBasePath 로 바꿀 수 있다. (기본값 ./logs 는 cwd 상대 경로이다)
+func TestLoggerBasePathOverriddenByInitializer(t *testing.T) {
+	sandbox := filepath.Join(t.TempDir(), "sandbox", "logs")
+	r := runEnv(t, "loginit-sandbox", []string{"APPS_TEST_LOGDIR=" + sandbox, "APP_CONSOLE_LOG=false"}, "-NSDocumentRevisionsDebugMode", "YES")
+	requireExit(t, r, apps.ExitCodeOK)
+	requireContains(t, readLogFile(t, sandbox, "apptest"), "runner-info", "log file")
+}
+
+// 로거를 만들지 않으면 logs 호출은 무해하고 cwd 에 로그 디렉터리를 만들지 않는다.
+func TestNoLoggerCreatesNoLogDir(t *testing.T) {
+	dir := t.TempDir()
+	p := startScenarioIn(t, dir, "loginit-none")
+	r := p.wait(20 * time.Second)
+	requireExit(t, r, apps.ExitCodeOK)
+	if _, err := os.Stat(filepath.Join(dir, "logs")); !os.IsNotExist(err) {
+		t.Fatalf("logs dir must not be created (stat err = %v)", err)
 	}
 }

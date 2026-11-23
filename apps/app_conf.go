@@ -135,7 +135,8 @@ func (v *appSvc) initFlags() error {
 	}
 
 	// 서브커맨드 선택
-	if err := v.selectCommand(os.Args[1:]); err != nil {
+	args := v.cmdArgs()
+	if err := v.selectCommand(args); err != nil {
 		return NewExitError(ExitCodeUsage, err)
 	}
 
@@ -173,7 +174,8 @@ func (v *appSvc) initFlags() error {
 		// 서브커맨드가 있으면 기본 usage 를 서브커맨드 형식으로
 		pflag.Usage = v.commandUsage
 	}
-	pflag.Parse()
+	// pflag.Parse() 는 os.Args 를 쓰므로 직접 파싱한다. (CommandLine 은 ExitOnError 이므로 알 수 없는 flag 는 종료 코드 2 로 끝난다)
+	_ = pflag.CommandLine.Parse(args)
 
 	return nil
 }

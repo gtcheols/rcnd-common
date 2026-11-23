@@ -95,6 +95,8 @@ type appSvc struct {
 	custFlags         []*custFlag
 	custEnvs          []*custEnv
 	configRequired    bool
+	args              []string // WithArgs 로 지정한 인자. argsSet 이 false 이면 os.Args[1:] 를 쓴다
+	argsSet           bool
 	hiddenFlags       []string          // WithHiddenFlags 로 지정한 공통 flag 이름 (옵션 적용이 끝난 뒤 반영)
 	commands          []*cmdSvc         // 등록된 서브커맨드
 	activeCmd         *cmdSvc           // 커맨드라인에서 선택된 서브커맨드 (없으면 nil)
@@ -265,6 +267,35 @@ func WithConfigRequired(f bool) AppOption {
 	return func(a *appSvc) {
 		a.configRequired = f
 	}
+}
+
+// WithArgs : 서브커맨드 선택과 flag 파싱에 os.Args[1:] 대신 args 를 사용한다.
+//
+// 기본 동작(옵션 없음)은 프로세스 인자 os.Args[1:] 를 파싱한다. 알 수 없는 flag 가 있으면 pflag 가 os.Exit(2) 로 프로세스를 끝낸다.
+// 호출자가 프로세스 인자를 통제하지 못하는 환경에서 쓴다. 예를 들어 iOS 앱은 Xcode, 시뮬레이터, devicectl 이
+// -NSDocumentRevisionsDebugMode YES 같은 시스템 인자를 os.Args 에 붙일 수 있고, 앱의 main 이 인자를 만들지도 않는다.
+// 이때 nil 이나 빈 슬라이스를 넘기면 프로세스 인자를 파싱하지 않고 flag 는 기본값, 설정 파일, 환경변수로 정해진다.
+//
+//	apps.CreateAndRun("myapp", runner, apps.WithArgs(nil))
+//
+// 알 수 없는 flag 를 무시하는 방식은 제공하지 않는다. pflag 는 -NSShowNonLocalizedStrings 처럼 대시 하나에 여러 글자인 인자를
+// 단축 flag 묶음으로 해석해서 글자 하나마다 뒤의 값을 건너뛰고, 묶음에 h 가 있으면 도움말로 종료하기 때문이다.
+func WithArgs(args []string) AppOption {
+	return func(a *appSvc) {
+		a.args = append([]string(nil), args...)
+		a.argsSet = true
+	}
+}
+
+// cmdArgs : 파싱할 인자 (프로그램 이름 제외)
+func (v *appSvc) cmdArgs() []string {
+	if v.argsSet {
+		return v.args
+	}
+	if len(os.Args) == 0 {
+		return nil
+	}
+	return os.Args[1:]
 }
 
 // WithCommand : 서브커맨드 등록. 커맨드라인의 첫 인자가 name 과 같으면 해당 서브커맨드가 실행된다.
