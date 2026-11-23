@@ -52,7 +52,7 @@ func TestBindQuery(t *testing.T) {
 		{"extra params ignored", Question, "a = :a", map[string]any{"a": 1, "zz": 2}, "a = ?", []any{1}},
 		{"nil value", Question, "a = :a", map[string]any{"a": nil}, "a = ?", []any{nil}},
 		{"struct tags and embedded", Question, "r = :region AND i = :id AND n = :user_name AND s = :STATUS",
-			bindParams{bindBase: bindBase{Region: "kr"}, ID: 5, Name: "kim", Status: "on"}, "r = ? AND i = ? AND n = ? AND s = ?", []any{"kr", int64(5), "kim", "on"}},
+			bindParams{Region: "kr", ID: 5, Name: "kim", Status: "on"}, "r = ? AND i = ? AND n = ? AND s = ?", []any{"kr", int64(5), "kim", "on"}},
 		{"struct pointer", Question, "i = :id", &bindParams{ID: 9}, "i = ?", []any{int64(9)}},
 		{"typed map", Question, "a = :a", map[string]string{"a": "x"}, "a = ?", []any{"x"}},
 	}

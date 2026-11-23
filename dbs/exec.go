@@ -25,6 +25,9 @@ type executor interface {
 
 // executorFor : 실행 대상과 트랜잭션 여부. 컨텍스트에 이 DB 의 진행 중인 트랜잭션이 있으면 그것을 쓴다.
 func (d *DB) executorFor(ctx context.Context) (executor, bool) {
+	if st := d.activeTx(ctx); st != nil {
+		return st.tx, true
+	}
 	return d.sql, false
 }
 
