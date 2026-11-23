@@ -13,13 +13,14 @@ const modulePath = "rcnd-proj.com/rcnd-common"
 
 // allowed 는 패키지별로 import 할 수 있는 common 내부 패키지이다. (03 물리 설계 3.1)
 var allowed = map[string][]string{
-	"ctxs":         {},
-	"utils":        {},
-	"dss":          {"utils"},
-	"logs":         {"ctxs", "utils"},
-	"dbs":          {"ctxs", "logs", "dss"},
-	"apps":         {"ctxs", "logs", "utils"},
-	"logs/logtest": {"logs"},
+	"ctxs":           {},
+	"utils":          {},
+	"dss":            {"utils"},
+	"logs":           {"ctxs", "utils"},
+	"dbs":            {"ctxs", "logs", "dss"},
+	"apps":           {"ctxs", "logs", "utils"},
+	"logs/logtest":   {"logs"},
+	"examples/hello": {"apps", "ctxs", "logs"},
 }
 
 // forbiddenExternal 은 비테스트 코드에서 import 하면 안 되는 외부 패키지 접두어이다.

@@ -20,8 +20,8 @@ type CacheItem[T any] struct {
 	Expires time.Time
 }
 
-// NewCacheMap : 새로운 CacheMap 객체 생성
-func NewCacheMap[T any]() *CacheStore[T] {
+// NewCacheStore : 새로운 CacheStore 객체 생성
+func NewCacheStore[T any]() *CacheStore[T] {
 	return &CacheStore[T]{
 		storage: map[string]*CacheItem[T]{},
 		lock:    sync.Mutex{},

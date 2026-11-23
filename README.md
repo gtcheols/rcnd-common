@@ -1,56 +1,150 @@
 # rcnd-common
 
-RCND 프로젝트의 여러 서비스가 공유하는 공통 라이브러리.
+여러 Go 서비스가 함께 쓰는 공통 라이브러리이다. 앱의 라이프사이클, 요청 컨텍스트, 로깅, `database/sql` 위의 가벼운 DB 접근, 공통 데이터 구조와 유틸리티를 한 모듈로 제공한다.
+
+- **컨텍스트가 처음부터 끝까지 이어진다**: 앱이 만든 루트 컨텍스트가 핸들러, 모듈, 로그, DB 쿼리까지 전달되어 취소·마감·요청 ID가 일관되게 흐른다.
+- **외부 의존성이 작다**: 표준 라이브러리와 `viper`, `pflag`, `godotenv`만 쓴다. DB 드라이버는 사용처가 고른다.
+- **작은 API**: 기능마다 함수 하나, 표준과 겹치는 일은 표준에 위임한다(편입 기준 참조).
+
+요구 사항: Go 1.27 이상
+
+## 패키지
+
+| 패키지 | 설명 |
+|---|---|
+| `apps` | 앱 라이프사이클(생성, 설정 로딩, 준비, 실행, 종료)과 flag·환경변수·설정 파일을 통합한 앱 설정. 시그널과 Wails 종료 처리 |
+| `ctxs` | 앱 정보, 요청 ID, 컨텍스트 속성, 마감을 분리한 하위 컨텍스트 |
+| `logs` | `slog` 기반 콘솔·파일 로거. 컨텍스트의 요청 ID와 속성을 로그에 자동으로 붙이고 민감한 값을 마스킹. 테스트 도우미 `logs/logtest` |
+| `dbs` | `database/sql` 위의 `:name` 파라미터 바인딩, 구조체 매핑, SQL 빌더, 컨텍스트 트랜잭션, 쿼리 로그 |
+| `dss` | 데이터 구조: `LRUCacheStore`, `CacheStore`(TTL), `MapStore`(느슨한 형 변환) |
+| `utils` | 문자열·날짜·형변환 유틸리티 |
+
+의존 방향은 `ctxs`, `utils`가 가장 아래이고 `dss` → `utils`, `logs` → `ctxs`·`utils`, `dbs` → `ctxs`·`logs`·`dss`, `apps` → `ctxs`·`logs`·`utils`이다(`internal/depcheck`가 테스트로 검사한다).
 
 ## 설치
 
-`go get`이 아니라 저장소를 clone한 뒤 Go workspace로 연결해서 사용한다.
-
-### 1. workspace 디렉터리 구성
+모듈 경로는 `rcnd-proj.com/rcnd-common`이다. 저장소를 clone한 뒤 Go workspace로 연결해서 사용한다.
 
 ```bash
 mkdir rcn && cd rcn
 git clone https://github.com/gtcheols/rcnd-common.git
 git clone https://github.com/gtcheols/<your-service>.git
-```
-
-### 2. go.work 생성
-
-```bash
 go work init ./rcnd-common ./<your-service>
 ```
 
-이미 workspace가 있다면:
-
-```bash
-go work use ./rcnd-common
-```
-
-### 3. 사용
-
-서비스 코드에서 모듈 경로로 import한다.
+서비스 코드에서는 패키지 단위로 import한다.
 
 ```go
-import "rcnd-proj.com/rcnd-common/logs"
+import (
+	"rcnd-proj.com/rcnd-common/apps"
+	"rcnd-proj.com/rcnd-common/ctxs"
+	"rcnd-proj.com/rcnd-common/logs"
+)
 ```
 
-workspace 안에서는 `go.work`가 `rcnd-proj.com/rcnd-common`을 로컬 디렉터리로 해석하므로 `go get`이나 `GOPRIVATE` 설정이 필요 없다.
+> `go.work`는 보통 커밋하지 않는다. workspace 밖(CI 등)에서 빌드할 때는 CI에서 `go.work`를 만들거나 서비스 `go.mod`에 `replace rcnd-proj.com/rcnd-common => ../rcnd-common`을 둔다.
 
-요구 사항: Go 1.27+
+## 빠른 시작
 
-> **주의**: `go.work`는 보통 커밋하지 않는다. workspace 밖(CI 등)에서 서비스를 빌드할 때는 CI에서 `go.work`를 생성하거나, 서비스 `go.mod`에 `replace rcnd-proj.com/rcnd-common => ../rcnd-common`을 둔다.
+가장 작은 예제는 [`examples/hello`](examples/hello/main.go)이다.
 
-## 패키지
+```bash
+go run ./examples/hello --name kim
+```
 
-| 패키지 | 설명 |
-|--------|------|
-| apps  | 애플리케이션 기본 구조와, Viper·pflag·환경변수를 통합한 App Config 제공 |
-| dss   | 데이터 저장소 구조체 제공 (`CacheStore`, `LRUCacheStore`, `MapStore`) |
-| logs  | 로거와 console/file 로그 핸들러 제공 (`Init`, `WithConsoleWriter`, `WithLevel`, `OpenFile`, `Close`) |
-| utils | 문자열·날짜 유틸리티와 context 관련 헬퍼 제공 |
-| dbs   | 예정 |
+```
+[INFO] app started app_id=hello instance_id=... stage=local ...
+[INFO] prepare stage=local
+[INFO] [01a20671-...] hello name=kim
+[INFO] [01a20671-...] done name=kim
+[INFO] finalize
+[INFO] finalizers done count=1 ...
+```
 
-## logs 사용
+`Ctrl+C`로 종료하면 컨텍스트가 취소되어 실행 중인 작업이 중단되고 Finalizer가 실행된다.
+
+## apps: 라이프사이클
+
+```go
+func main() {
+	exitCode, err := apps.CreateAndRun("myapp", run,
+		apps.WithVersion("1.0", "build"),
+		apps.WithPreparer(prepare),   // func(ctx, conf *apps.BaseAppConf) error
+		apps.WithFinalizer(finalize), // func(ctx)
+	)
+	if err != nil {
+		logs.StdErr("실행 실패: %v", err)
+	}
+	os.Exit(exitCode)
+}
+
+func run(ctx context.Context) error { /* ctx 는 종료 시그널로 취소된다 */ return nil }
+```
+
+- 상태는 `CREATED → PREPARING → RUNNING → STOPPING → FINALIZING → DESTROYED`로 전이하며 `apps.State()`로 조회한다.
+- 종료 처리는 한 곳으로 모여 시그널, `Stop`, 정상 종료가 겹쳐도 Finalizer는 한 번만 실행된다. Finalizer는 취소되지 않은 컨텍스트로 `shutdown_timeout`(기본 30초) 안에 끝나야 하며, 넘으면 경고만 남기고 강제 중단하지 않는다.
+- 서브커맨드는 `apps.WithCommand`로 등록한다.
+- Wails 같은 GUI 런타임은 `apps.WithCloseGuard`, `apps.CanClose(reason)`, `apps.Shutdown()`으로 종료를 연결한다(Wails를 import하지 않는다).
+
+## ctxs: 요청 컨텍스트
+
+```go
+ctx = ctxs.WithRequestID(ctx, r.Header.Get("X-Request-ID")) // 비어 있으면 uuid v7 자동 생성
+ctx = ctxs.WithAttr(ctx, "user_id", 7)                      // 이후 로그에 자동으로 붙는다
+
+sub, cancel := ctxs.NewChild(ctx, ctxs.ChildTimeout(5*time.Second)) // 마감을 분리, 값과 속성은 유지
+defer cancel()
+```
+
+## logs: 컨텍스트 로그
+
+```go
+logs.InfoContext(ctx, "order created", "order_id", id)
+// [INFO] [<request_id>] order created user_id=7 order_id=...
+```
+
+`...Context` 함수는 컨텍스트의 요청 ID와 속성을 붙이고, 컨텍스트 없는 기존 함수(`logs.Info` 등)는 그대로 동작한다. 파일 로그는 JSON이며 `email`, `token`, `password`, `secret`, `note` 값은 항상 마스킹한다.
+
+## dbs: DB 접근
+
+```go
+db := dbs.New(sqlDB) // 또는 dbs.Open(cfg) — 드라이버는 사용처가 import 한다
+
+users, err := dbs.Select[User](ctx, db,
+	"SELECT id, name FROM users WHERE status = :status AND id IN (:ids)",
+	dbs.P{"status": "active", "ids": []int64{1, 2, 3}})
+
+err = dbs.RunTx(ctx, db, func(ctx context.Context) error {
+	_, err := dbs.Insert(ctx, db, "INSERT INTO users (name) VALUES (:name)", u)
+	return err // nil 이면 커밋, 오류·panic 이면 롤백. 같은 ctx 의 쿼리는 자동으로 참여한다
+})
+
+b := dbs.NewBuilder("SELECT id, name FROM users").
+	WhereIf(name != "", "name LIKE :name", dbs.P{"name": "%" + name + "%"}).
+	OrderBy("id").Limit(20)
+q, params, err := b.Build()
+```
+
+- `:name` 바인딩은 구조체, 맵, `dbs.P`를 받고 슬라이스는 `IN` 목록으로 펼쳐진다. 값은 SQL에 합쳐지지 않는다.
+- 결과는 `db` 태그(없으면 필드 이름 소문자)로 구조체에 매핑한다. `SelectOne`은 정확히 한 건을 요구하며 없으면 `dbs.ErrNotFound`이다.
+- 쿼리 로그에 요청 ID, 소요 시간, 행 수, 트랜잭션 여부가 남고 기본 100ms 이상이면 `slow query suspected` 경고를 남긴다. 파라미터는 `log_params`로 켠 때만 기록하며 민감한 키는 마스킹한다.
+- `Builder`의 SQL 조각은 상수 문자열이어야 한다(사용자 입력을 넣지 않는다).
+- 실행 가능한 전체 예는 [`dbs/example_test.go`](dbs/example_test.go)이다.
+
+## dss, utils
+
+```go
+c := dss.NewLRUCacheStore[string](100)           // 항목 수 상한 LRU
+m := dss.NewMapStore(map[string]any{"port": " 8080 "})
+port, ok := m.GetInt("port", 80)                 // 8080, true
+
+utils.String.Default(val, "fallback")            // 빈 문자열이면 기본값
+n, ok := utils.ToInt64("12")                     // 정수·실수·문자열·json.Number
+utils.IfThenElse(n > 0, "positive", "other")     // 삼항 선택(두 값이 모두 먼저 계산된다)
+```
+
+## 로그 상세
+
 
 ```go
 // 1) 직접 초기화 : 콘솔 끄기 / 콘솔을 stderr 로 / 레벨 지정 / 파일 로그
@@ -63,7 +157,7 @@ logs.Init(nil, logs.WithConsoleWriter(os.Stderr))     // 콘솔 로그만, stder
 // 2) apps 가 설정으로 초기화 (옵트인)
 apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(apps.DefaultLoggerInitializer())) // 항상 설정대로 초기화
 
-apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppConfVo) error {
+apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppConf) error {
     if os.Getenv("MYAPP_DEBUG") != "1" {
         return nil                                                    // 켜지 않으면 logs 는 아무것도 하지 않는다
     }
@@ -109,8 +203,19 @@ apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppC
 ## 개발
 
 ```bash
-go test ./...
+GOWORK=off go vet ./...
+GOWORK=off go test -race ./...
+CGO_ENABLED=0 GOWORK=off go build ./...   # cgo 없이 빌드된다
+GOWORK=off go fix -diff ./...             # 현대화 제안 확인
 ```
+
+- `go.work`가 있는 상위 디렉터리에서 작업한다면 `GOWORK=off`를 붙인다.
+- `dbs`의 테스트는 `modernc.org/sqlite`(순수 Go, 테스트 전용)를 쓴다. PostgreSQL 서버를 대상으로 한 통합 테스트는 없으며 `$1` 변환과 DSN 조립만 단위 테스트로 검증한다.
+- 벤치마크: `go test -bench . ./ctxs ./logs ./dbs`.
+
+## 라이선스
+
+[MIT](LICENSE)
 
 ## 참고
 
