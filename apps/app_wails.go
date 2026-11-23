@@ -3,7 +3,7 @@ package apps
 import (
 	"fmt"
 
-	"rcnd-proj.com/rcnd-common/logs"
+	"github.com/gtcheols/rcnd-common/logs"
 )
 
 // CloseGuard : 종료 허용 판단 핸들러. true 이면 종료를 허용하고, false 이면 종료를 취소한다.

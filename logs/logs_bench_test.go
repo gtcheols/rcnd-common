@@ -5,7 +5,7 @@ import (
 	"io"
 	"testing"
 
-	"rcnd-proj.com/rcnd-common/ctxs"
+	"github.com/gtcheols/rcnd-common/ctxs"
 )
 
 // NFR-P3: 컨텍스트 속성을 붙이는 핸들러의 처리 시간.

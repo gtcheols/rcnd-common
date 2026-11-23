@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"rcnd-proj.com/rcnd-common/utils"
+	"github.com/gtcheols/rcnd-common/utils"
 )
 
 type ConsoleLogHandler struct {

@@ -6,10 +6,10 @@ import (
 
 	"context"
 	"database/sql"
-	"rcnd-proj.com/rcnd-common/logs"
+	"github.com/gtcheols/rcnd-common/logs"
 	"testing"
 
-	"rcnd-proj.com/rcnd-common/dbs"
+	"github.com/gtcheols/rcnd-common/dbs"
 )
 
 // NFR-P4: database/sql 직접 사용 대비 쿼리 처리 시간. 같은 쿼리를 sqlite 메모리 DB 에서 실행하므로

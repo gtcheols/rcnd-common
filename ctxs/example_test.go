@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"rcnd-proj.com/rcnd-common/ctxs"
+	"github.com/gtcheols/rcnd-common/ctxs"
 )
 
 func ExampleWithRequestID() {

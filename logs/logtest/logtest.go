@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"rcnd-proj.com/rcnd-common/logs"
+	"github.com/gtcheols/rcnd-common/logs"
 )
 
 // Init 은 logs 기본 로거를 테스트용으로 초기화한다.

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"rcnd-proj.com/rcnd-common/dss"
+	"github.com/gtcheols/rcnd-common/dss"
 )
 
 func ExampleLRUCacheStore() {

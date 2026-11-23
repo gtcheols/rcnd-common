@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"rcnd-proj.com/rcnd-common/ctxs"
+	"github.com/gtcheols/rcnd-common/ctxs"
 )
 
 // newTestLogger 는 콘솔(타임스탬프 없음)과 파일(JSON) 출력을 버퍼로 받는 로거를 만든다.

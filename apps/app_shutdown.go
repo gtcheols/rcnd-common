@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"time"
 
-	"rcnd-proj.com/rcnd-common/logs"
+	"github.com/gtcheols/rcnd-common/logs"
 )
 
 // DefaultShutdownTimeout : shutdown_timeout 의 기본값

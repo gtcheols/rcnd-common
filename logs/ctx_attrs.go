@@ -4,7 +4,7 @@ import (
 	"context"
 	"log/slog"
 
-	"rcnd-proj.com/rcnd-common/ctxs"
+	"github.com/gtcheols/rcnd-common/ctxs"
 )
 
 // ctxAttrs 는 컨텍스트에서 로그에 붙일 request_id 와 속성을 읽는다.

@@ -23,7 +23,13 @@
 
 ## 설치
 
-모듈 경로는 `rcnd-proj.com/rcnd-common`이다. 저장소를 clone한 뒤 Go workspace로 연결해서 사용한다.
+모듈 경로는 `github.com/gtcheols/rcnd-common`이다. 저장소가 공개되면 `go get`으로 받는다.
+
+```bash
+go get github.com/gtcheols/rcnd-common@latest
+```
+
+비공개 상태이거나 로컬 소스를 직접 고치며 쓸 때는 저장소를 clone한 뒤 Go workspace로 연결한다. 같은 모듈 경로를 로컬 디렉터리로 해석하므로 `go get`이나 `GOPRIVATE` 설정이 필요 없다.
 
 ```bash
 mkdir rcn && cd rcn
@@ -36,13 +42,13 @@ go work init ./rcnd-common ./<your-service>
 
 ```go
 import (
-	"rcnd-proj.com/rcnd-common/apps"
-	"rcnd-proj.com/rcnd-common/ctxs"
-	"rcnd-proj.com/rcnd-common/logs"
+	"github.com/gtcheols/rcnd-common/apps"
+	"github.com/gtcheols/rcnd-common/ctxs"
+	"github.com/gtcheols/rcnd-common/logs"
 )
 ```
 
-> `go.work`는 보통 커밋하지 않는다. workspace 밖(CI 등)에서 빌드할 때는 CI에서 `go.work`를 만들거나 서비스 `go.mod`에 `replace rcnd-proj.com/rcnd-common => ../rcnd-common`을 둔다.
+> `go.work`는 보통 커밋하지 않는다. workspace 밖(CI 등)에서 빌드할 때는 CI에서 `go.work`를 만들거나 서비스 `go.mod`에 `replace github.com/gtcheols/rcnd-common => ../rcnd-common`을 둔다. 공개 후에는 `require`로 버전을 지정하면 된다.
 
 ## 빠른 시작
 

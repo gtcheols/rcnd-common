@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-const modulePath = "rcnd-proj.com/rcnd-common"
+const modulePath = "github.com/gtcheols/rcnd-common"
 
 // allowed 는 패키지별로 import 할 수 있는 common 내부 패키지이다. (03 물리 설계 3.1)
 var allowed = map[string][]string{

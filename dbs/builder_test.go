@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"testing"
 
-	"rcnd-proj.com/rcnd-common/dbs"
+	"github.com/gtcheols/rcnd-common/dbs"
 )
 
 func ExampleBuilder() {

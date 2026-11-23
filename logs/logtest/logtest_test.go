@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"rcnd-proj.com/rcnd-common/logs"
-	"rcnd-proj.com/rcnd-common/logs/logtest"
+	"github.com/gtcheols/rcnd-common/logs"
+	"github.com/gtcheols/rcnd-common/logs/logtest"
 )
 
 // fakeTB 는 t.Log 출력과 Cleanup 을 기록하는 testing.TB 이다. (사용하지 않는 메서드는 호출되지 않는다)

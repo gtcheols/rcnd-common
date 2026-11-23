@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"rcnd-proj.com/rcnd-common/apps"
-	"rcnd-proj.com/rcnd-common/logs"
+	"github.com/gtcheols/rcnd-common/apps"
+	"github.com/gtcheols/rcnd-common/logs"
 )
 
 const (

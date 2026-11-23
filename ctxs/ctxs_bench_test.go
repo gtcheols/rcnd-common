@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"rcnd-proj.com/rcnd-common/ctxs"
+	"github.com/gtcheols/rcnd-common/ctxs"
 )
 
 // NFR-P1: Child 생성 (표준 context 직접 사용과 비교)
