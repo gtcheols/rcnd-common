@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -13,11 +14,9 @@ type stringSvc struct{}
 
 var String = stringSvc{}
 
+// Default 는 val 이 빈 문자열이면 defVal 을 반환한다.
 func (stringSvc) Default(val, defVal string) string {
-	if len(val) == 0 {
-		return defVal
-	}
-	return val
+	return cmp.Or(val, defVal)
 }
 
 func (stringSvc) DefaultWithTrim(val, defVal string) string {
@@ -27,10 +26,12 @@ func (stringSvc) DefaultWithTrim(val, defVal string) string {
 	return val
 }
 
+// Int64ToStr 는 정수를 십진 문자열로 바꾼다.
 func (stringSvc) Int64ToStr(val int64) string {
-	return strconv.Itoa(int(val))
+	return strconv.FormatInt(val, 10)
 }
 
+// IntToStr 는 정수를 십진 문자열로 바꾼다.
 func (stringSvc) IntToStr(val int) string {
 	return strconv.Itoa(val)
 }
@@ -59,23 +60,13 @@ func (stringSvc) Str2Int64(str string, defaultVal int64) int64 {
 	return value
 }
 
+// CutFirst 는 str 에서 첫 delim 앞까지를 반환한다. delim 이 없으면 str 전체, delim 이 비어 있거나 맨 앞이면 빈 문자열이다.
 func (stringSvc) CutFirst(str string, delim string) string {
-	if len(delim) == 0 {
-		return ""
-	}
-
-	var idxOfDel = strings.Index(str, delim)
-	if idxOfDel == 0 {
-		// If the first character is a delimitor, it returns an empty string.
-		return ""
-	} else if idxOfDel < 0 {
-		// Returns the extire string if no delimitor is found.
-		return str
-	}
-
-	return str[:idxOfDel]
+	before, _, _ := strings.Cut(str, delim)
+	return before
 }
 
+// ContainInSlice 는 sl 에 str 이 있는지 확인한다. sl 이나 str 이 비어 있으면 false 이다.
 func (stringSvc) ContainInSlice(sl []string, str string) bool {
 	if len(sl) > 0 && len(str) > 0 {
 		if slices.Contains(sl, str) {

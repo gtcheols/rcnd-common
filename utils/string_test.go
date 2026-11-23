@@ -36,6 +36,8 @@ func TestString_Int64ToStr(t *testing.T) {
 		expected string
 	}{
 		{"SUCCESS", int64(1234), "1234"},
+		{"MAX", math.MaxInt64, "9223372036854775807"},
+		{"MIN", math.MinInt64, "-9223372036854775808"},
 	}
 
 	for _, tt := range tests {
@@ -202,6 +204,27 @@ func TestString_ToString(t *testing.T) {
 			result := String.ToString(tt.param)
 			if result != tt.expected {
 				t.Errorf("ToString(%v) = %q; expected = %q", tt.param, result, tt.expected)
+			}
+		})
+	}
+}
+
+func TestString_ContainInSlice(t *testing.T) {
+	tests := []struct {
+		name string
+		sl   []string
+		str  string
+		want bool
+	}{
+		{"found", []string{"a", "b"}, "b", true},
+		{"missing", []string{"a", "b"}, "c", false},
+		{"empty slice", nil, "a", false},
+		{"empty str", []string{"", "a"}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := String.ContainInSlice(tt.sl, tt.str); got != tt.want {
+				t.Errorf("ContainInSlice(%v, %q) = %v; want %v", tt.sl, tt.str, got, tt.want)
 			}
 		})
 	}

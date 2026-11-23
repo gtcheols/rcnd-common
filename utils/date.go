@@ -8,7 +8,7 @@ type dateSvc struct{}
 
 const (
 	TimestampFm = string("20060102150405")
-	DateFm      = string("20260102")
+	DateFm      = string("20060102")
 	DateHourFm  = string("2006010215")
 )
 

@@ -3,9 +3,6 @@ package dss
 import (
 	"encoding/json"
 	"maps"
-	"math"
-	"strconv"
-	"strings"
 
 	"rcnd-proj.com/rcnd-common/utils"
 )
@@ -211,7 +208,7 @@ func (v *MapStore) GetInt64(key string, defVal int64) (int64, bool) {
 		return defVal, false
 	}
 
-	i64, ok := toInt64(val)
+	i64, ok := utils.ToInt64(val)
 	if !ok {
 		return defVal, false
 	}
@@ -233,7 +230,7 @@ func (v *MapStore) GetBool(key string, defVal bool) (bool, bool) {
 		return defVal, false
 	}
 
-	b, ok := toBool(val)
+	b, ok := utils.ToBool(val)
 	if !ok {
 		return defVal, false
 	}
@@ -371,78 +368,6 @@ func (v *MapStore) raw(key string) (any, bool) {
 	}
 	val, ok := v.m[key]
 	return val, ok
-}
-
-// toInt64 : 정수/실수(소수부 절삭)/문자열/json.Number 를 int64 로 변환
-func toInt64(a any) (int64, bool) {
-	switch t := a.(type) {
-	case int:
-		return int64(t), true
-	case int8:
-		return int64(t), true
-	case int16:
-		return int64(t), true
-	case int32:
-		return int64(t), true
-	case int64:
-		return t, true
-	case uint:
-		return uint64ToInt64(uint64(t))
-	case uint8:
-		return int64(t), true
-	case uint16:
-		return int64(t), true
-	case uint32:
-		return int64(t), true
-	case uint64:
-		return uint64ToInt64(t)
-	case float32:
-		return floatToInt64(float64(t))
-	case float64:
-		return floatToInt64(t)
-	case json.Number:
-		return toInt64(string(t))
-	case string:
-		str := strings.TrimSpace(t)
-		if i, err := strconv.ParseInt(str, 10, 64); err == nil {
-			return i, true
-		}
-		if f, err := strconv.ParseFloat(str, 64); err == nil {
-			return floatToInt64(f)
-		}
-	}
-	return 0, false
-}
-
-func uint64ToInt64(u uint64) (int64, bool) {
-	if u > math.MaxInt64 {
-		return 0, false
-	}
-	return int64(u), true
-}
-
-func floatToInt64(f float64) (int64, bool) {
-	// float64(math.MaxInt64) == 2^63 이므로 >= 로 비교
-	if math.IsNaN(f) || math.IsInf(f, 0) || f >= math.MaxInt64 || f < math.MinInt64 {
-		return 0, false
-	}
-	return int64(f), true
-}
-
-// toBool : bool, 문자열(TRUE/FALSE/Y/N, 대소문자 무시)을 bool 로 변환
-func toBool(a any) (bool, bool) {
-	switch t := a.(type) {
-	case bool:
-		return t, true
-	case string:
-		switch strings.ToUpper(strings.TrimSpace(t)) {
-		case "TRUE", "Y":
-			return true, true
-		case "FALSE", "N":
-			return false, true
-		}
-	}
-	return false, false
 }
 
 // MarshalJSON : Store 내부를 JSON 문자열([]byte) 로 마샬링 하여 반환

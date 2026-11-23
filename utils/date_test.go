@@ -44,6 +44,29 @@ func TestDate_FormatAs(t *testing.T) {
 	}
 }
 
+func TestDate_Formats(t *testing.T) {
+	tm := time.Date(2026, 3, 7, 9, 5, 4, 0, time.UTC)
+	tests := []struct {
+		name string
+		fm   string
+		want string
+	}{
+		{"timestamp", TimestampFm, "20260307090504"},
+		{"date", DateFm, "20260307"},
+		{"date_hour", DateHourFm, "2026030709"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := Date.FormatAs(tm, tt.fm); got != tt.want {
+				t.Errorf("FormatAs(%q) = %q; want %q", tt.fm, got, tt.want)
+			}
+		})
+	}
+	if got := Date.FormatTimestamp(tm); got != "20260307090504" {
+		t.Errorf("FormatTimestamp = %q", got)
+	}
+}
+
 func TestDate_FormatTimestamp(t *testing.T) {
 	tests := []struct {
 		name string
