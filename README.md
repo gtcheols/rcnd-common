@@ -80,6 +80,32 @@ apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppC
 - 테스트 코드 : `logs/logtest` 의 `logtest.Init(t, opts...)` 로 기본 로거를 초기화한다. 디버그 로그가 해당 테스트의 `t.Log` 로 출력되고(`-v` 또는 실패 시 표시), 테스트가 끝나면 자동으로 해제된다. `logtest.Init(t, logtest.Silent())` 는 아무것도 출력하지 않고, `logtest.Init(t, logs.WithLevel(slog.LevelInfo))` 처럼 `logs` 옵션도 쓸 수 있다. 기본 로거는 전역이므로 `t.Parallel()` 테스트에서는 `logs.NewLogger(...)` 로 만든 로거를 주입한다.
 - 기존 `logs.InitForDev(w)` 와 `logs.NewLogger(...)` 는 그대로 동작한다.
 
+## common 편입 기준
+
+코드를 common에 올릴지는 아래 기준으로 판단한다.
+
+| 기준 | 내용 |
+|---|---|
+| 재사용 | 두 개 이상의 프로젝트가 같은 코드를 이미 갖고 있거나 갖게 될 것으로 예상한다. 아직 쓰이지 않아도 이후 프로젝트가 쓰도록 둘 수 있으며, 사용처가 없다는 이유만으로 제거하지 않는다 |
+| 스타일 통일 | 프로젝트마다 다르게 쓰던 표현(값 선택, 기본값 처리 등)을 공통 함수로 두어 코딩 스타일을 일관되게 한다 |
+| 도메인 무관 | 특정 서비스의 업무 지식이 없다 |
+| 안정성 | API가 작고 쉽게 바뀌지 않는다. 한 번 공개하면 바꾸기 어렵다 |
+| 표준 위임 | 표준 라이브러리와 같은 일을 하는 함수는 직접 구현하지 않고 표준 함수에 위임한다. 문자열 처리를 `utils.String` 하나로 쓸 수 있도록 표준과 겹치는 함수도 제공한다 |
+| 영역 | 라이프사이클, 컨텍스트, 로깅, DB 접근, 공통 데이터 구조, 변환·문자열·날짜 유틸 중 하나에 속한다 |
+
+패키지 책임과 의존 방향은 다음과 같다. 화살표 왼쪽 패키지는 오른쪽 패키지만 import할 수 있고, 새 코드는 맞는 패키지에 두거나 새 패키지로 만든다.
+
+| 패키지 | import할 수 있는 common 패키지 |
+|---|---|
+| `ctxs` | 없음 |
+| `utils` | 없음 |
+| `dss` | `utils` |
+| `logs` | `ctxs`, `utils` |
+| `dbs` | `ctxs`, `logs`, `dss` |
+| `apps` | `ctxs`, `logs`, `utils` |
+
+이 규칙은 `internal/depcheck`의 테스트가 검사한다. `dbs`는 DB 드라이버를 import하지 않으며 드라이버는 사용처가 고른다.
+
 ## 개발
 
 ```bash
