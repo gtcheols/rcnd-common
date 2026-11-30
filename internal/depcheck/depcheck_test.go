@@ -11,7 +11,7 @@ import (
 
 const modulePath = "github.com/gtcheols/rcnd-common"
 
-// allowed 는 패키지별로 import 할 수 있는 common 내부 패키지이다. (03 물리 설계 3.1)
+// allowed 는 패키지별로 import 할 수 있는 common 내부 패키지이다. (CONTRIBUTING.md 의 "패키지 의존 규칙"과 같아야 한다)
 var allowed = map[string][]string{
 	"ctxs":           {},
 	"utils":          {},
@@ -53,7 +53,7 @@ func TestImportRules(t *testing.T) {
 
 		allow, ok := allowed[pkg]
 		if !ok {
-			t.Errorf("%s: 허용 표에 없는 패키지이다. internal/depcheck 의 allowed 에 추가하고 03 물리 설계 3.1 을 고친다", pkg)
+			t.Errorf("%s: 허용 표에 없는 패키지이다. internal/depcheck 의 allowed 에 추가하고 CONTRIBUTING.md 의 패키지 의존 규칙을 고친다", pkg)
 			continue
 		}
 		for _, imp := range fields[1:] {

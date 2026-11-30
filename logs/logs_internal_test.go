@@ -205,17 +205,17 @@ func TestOpenFileNameAndAppend(t *testing.T) {
 	t.Cleanup(func() { now = old })
 
 	dir := filepath.Join(t.TempDir(), "a", "b") // 없는 디렉토리도 생성
-	w, err := OpenFile(dir, "picorgan")
+	w, err := OpenFile(dir, "myapp")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(dir, "picorgan-20261106.log"); w.Path() != want {
+	if want := filepath.Join(dir, "myapp-20261106.log"); w.Path() != want {
 		t.Fatalf("path = %q, want %q", w.Path(), want)
 	}
 	w.Write([]byte("one\n"))
 	w.Close()
 
-	w2, err := OpenFile(dir, "picorgan") // 같은 날 다시 열면 이어쓰기
+	w2, err := OpenFile(dir, "myapp") // 같은 날 다시 열면 이어쓰기
 	if err != nil {
 		t.Fatal(err)
 	}

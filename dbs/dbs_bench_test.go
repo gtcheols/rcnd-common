@@ -12,7 +12,7 @@ import (
 	"github.com/gtcheols/rcnd-common/dbs"
 )
 
-// NFR-P4: database/sql 직접 사용 대비 쿼리 처리 시간. 같은 쿼리를 sqlite 메모리 DB 에서 실행하므로
+// database/sql 직접 사용 대비 쿼리 처리 시간. 같은 쿼리를 sqlite 메모리 DB 에서 실행하므로
 // 차이(ns/op)가 dbs 의 바인딩·매핑·로깅 비용이다. 로거는 지정하지 않는다. (기본 로거 없음)
 
 type benchUser struct {

@@ -8,7 +8,7 @@ import (
 	"github.com/gtcheols/rcnd-common/ctxs"
 )
 
-// NFR-P1: Child 생성 (표준 context 직접 사용과 비교)
+// Child 생성 (표준 context 직접 사용과 비교)
 func BenchmarkStdWithCancel(b *testing.B) {
 	parent := context.Background()
 	b.ReportAllocs()
@@ -54,7 +54,7 @@ func BenchmarkNewChild_WithAttrAndTimeout(b *testing.B) {
 	}
 }
 
-// NFR-P2: 값 조회 (앱 정보)
+// 값 조회 (앱 정보)
 func BenchmarkGetAppInfo(b *testing.B) {
 	ctx := ctxs.WithAppInfo(context.Background(), ctxs.AppInfo{AppID: "app"})
 	for range 5 { // 조회 경로가 깊은 경우

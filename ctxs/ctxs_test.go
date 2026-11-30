@@ -254,7 +254,7 @@ func TestNewChild_InheritsValues(t *testing.T) {
 	}
 }
 
-// 표준 context 의 함수와 함께 써도 값이 유지된다. (NFR-S2)
+// 표준 context 의 함수와 함께 써도 값이 유지된다.
 func TestStdContextCompatibility(t *testing.T) {
 	ctx := ctxs.WithRequestID(context.Background(), "r1")
 	ctx = ctxs.WithAttr(ctx, "a", 1)

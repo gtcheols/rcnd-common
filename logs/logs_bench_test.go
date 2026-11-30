@@ -9,7 +9,7 @@ import (
 	"github.com/gtcheols/rcnd-common/logs"
 )
 
-// NFR-P3: 컨텍스트 속성을 붙이는 핸들러의 처리 시간.
+// 컨텍스트 속성을 붙이는 핸들러의 처리 시간.
 // Plain 은 컨텍스트 없는 호출(속성을 붙이지 않는 경우), Context 는 request_id 와 속성 2개가 있는 컨텍스트 호출이다.
 
 func benchLogger(console, file bool) *logs.Logger {

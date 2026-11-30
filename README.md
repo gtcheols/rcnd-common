@@ -1,10 +1,12 @@
 # rcnd-common
 
-여러 Go 서비스가 함께 쓰는 공통 라이브러리이다. 앱의 라이프사이클, 요청 컨텍스트, 로깅, `database/sql` 위의 가벼운 DB 접근, 공통 데이터 구조와 유틸리티를 한 모듈로 제공한다.
+여러 Go 기반의 프로젝트가 참조하는 라이브러리이다. 앱의 라이프사이클, RequestID 기반의 컨텍스트 관리, 공통 로깅, 간편한 DB 사용, 공통 데이터 구조와 유틸리티를 하나의 모듈로 제공하여, 개발 편의 및 구조의 공통화를 목적으로 한다.
 
-- **컨텍스트가 처음부터 끝까지 이어진다**: 앱이 만든 루트 컨텍스트가 핸들러, 모듈, 로그, DB 쿼리까지 전달되어 취소·마감·요청 ID가 일관되게 흐른다.
-- **외부 의존성이 작다**: 표준 라이브러리와 `viper`, `pflag`, `godotenv`만 쓴다. DB 드라이버는 사용처가 고른다.
-- **작은 API**: 기능마다 함수 하나, 표준과 겹치는 일은 표준에 위임한다(편입 기준 참조).
+- **앱 개념**: 여러가지 유형의 어플리케이션을 모두 앱 이라는 개념으로 지칭한다.
+- **컨텍스트**: 앱은 루트 컨텍스트를 제공하고, 앱의 라이프사이클이 이 컨텍스트를 따른다. (핸들러, 모듈, 로그, DB 쿼리까지 전달되어 취소·마감·요청 ID가 일관되게 사용됨)
+- **외부 의존성이 작다**: 표준 라이브러리와 `viper`, `pflag`, `godotenv`만 쓴다. DB 드라이버를 common 이 특정하지 않으므로, 표준 드라이버 형태라면 사용하는 쪽에서 선택할 수 있다.
+- **작은 API**: 기능마다 함수 하나, 표준과 겹치는 일은 표준에 위임한다.
+- **wails 지원**: wails 3 를 기반으로 하는 GUI APP 이나 iOS APP 개발을 지원한다. (wails 에서 iOS 지원은 베타 상태임을 참고) 자세한 내용은 [docs/wails.md](docs/wails.md)를 본다.
 
 요구 사항: Go 1.27 이상
 
@@ -41,7 +43,6 @@ import (
 )
 ```
 
-
 ## 빠른 시작
 
 가장 작은 예제는 [`examples/hello`](examples/hello/main.go)이다.
@@ -61,7 +62,7 @@ go run ./examples/hello --name kim
 
 `Ctrl+C`로 종료하면 컨텍스트가 취소되어 실행 중인 작업이 중단되고 Finalizer가 실행된다.
 
-## apps: 라이프사이클
+## apps: 앱 라이프사이클
 
 ```go
 func main() {
@@ -79,11 +80,42 @@ func main() {
 func run(ctx context.Context) error { /* ctx 는 종료 시그널로 취소된다 */ return nil }
 ```
 
-- 상태는 `CREATED → PREPARING → RUNNING → STOPPING → FINALIZING → DESTROYED`로 전이하며 `apps.State()`로 조회한다.
-- 종료 처리는 한 곳으로 모여 시그널, `Stop`, 정상 종료가 겹쳐도 Finalizer는 한 번만 실행된다. Finalizer는 취소되지 않은 컨텍스트로 `shutdown_timeout`(기본 30초) 안에 끝나야 하며, 넘으면 경고만 남기고 강제 중단하지 않는다.
+### 상태
+
+앱은 아래 순서로 한 방향으로만 전이하며(되돌아가지 않는다) `apps.State()`로 현재 상태를 조회한다. 상태를 나누는 이유는 "지금 무엇을 해도 되는가"를 분명히 하기 위해서이다. 예를 들어 종료가 시작된 뒤에는 새 작업을 받지 않아야 하고, 준비가 끝나기 전에는 요청을 받으면 안 된다.
+
+`CREATED → PREPARING → RUNNING → STOPPING → FINALIZING → DESTROYED`
+
+| 상태 | 이 상태에서 일어나는 일 | 개발자가 하는 일 |
+|---|---|---|
+| `CREATED` | 앱 객체와 instance ID를 만들고 시그널 핸들러를 등록한다. `.env`를 읽고 flag·설정 파일·환경변수로 설정을 확정한다(`--version` 처리 포함). 아직 로거도 루트 컨텍스트도 없다 | 실행 코드를 넣는 자리는 아니다. `apps.WithCustFlag`, `apps.WithCustEnv` 같은 옵션으로 앱이 받을 설정만 선언한다. 이 단계의 오류는 Finalizer 없이 바로 끝난다(정리할 자원이 아직 없기 때문) |
+| `PREPARING` | 설정에서 `app_id`, `stage`를 읽어 루트 컨텍스트를 만들고, 로거를 초기화하고, 기동 로그를 남긴 뒤 Prepare 핸들러를 실행한다(공통 → 서브커맨드 순) | `WithPreparer`로 **일하기 전에 필요한 것**을 준비한다. DB 연결, 필수 설정 검증, 캐시 로딩 등. 핸들러는 루트 컨텍스트를 받는다. 실패하면 오류를 반환한다. 앱은 `RUNNING`을 거치지 않고 바로 `FINALIZING`으로 가서 이미 만든 자원을 정리한다 |
+| `RUNNING` | Runner를 실행한다. 일반 앱은 Runner가 반환하면 끝나고, 서버 앱(`RunAsServer`)은 Runner가 반환한 뒤에도 종료 요청이 올 때까지 대기한다 | 실제 업무를 한다. 받은 `ctx`가 취소되면 하던 일을 멈추고 반환하도록 `ctx.Done()`을 확인하고 DB·HTTP 호출에도 `ctx`를 넘긴다. 서버라면 종료 요청이 오면 새 요청 접수를 멈춘다 |
+| `STOPPING` | 종료 요청(시그널, `apps.Stop`, `apps.Shutdown`)을 받았거나 일반 앱의 Runner가 반환했다. 루트 컨텍스트가 취소된다 | 진행 중인 작업이 취소를 보고 스스로 마무리하게 한다. 이 상태에서 직접 할 일은 적다. 취소된 `ctx`로 새 작업을 시작하지 않는 것이 핵심이다 |
+| `FINALIZING` | 등록한 Finalizer를 **등록한 순서대로** 실행한다. 컨텍스트는 취소되지 않은 것을 쓰므로 정리 작업(마지막 로그, 커밋, 연결 닫기)을 할 수 있다. `shutdown_timeout`(기본 30초)을 넘으면 경고만 남기고 강제로 끊지 않는다 | `WithFinalizer`로 **열어 둔 자원을 닫는다**. DB 연결, 파일, 큐 연결, 남은 버퍼 비우기 등. 패닉이 나도 다른 Finalizer는 계속 실행되며 시그널이 여러 번 와도 한 번만 실행된다. 로그 파일은 모든 Finalizer가 끝난 뒤에 닫히므로 Finalizer 안에서도 로그를 남길 수 있다 |
+| `DESTROYED` | Finalizer와 로그 닫기가 끝났다. `CreateAndRun`이 종료 코드를 반환한다 | `os.Exit(exitCode)`로 프로세스를 끝낸다. 이 상태에서는 앱이 하는 일이 없다 |
+
+- 종료 요청이 `PREPARING` 중에 오면 상태는 `PREPARING`으로 두고 루트 컨텍스트만 취소한다. Prepare가 취소로 반환하면 위의 `PREPARING → FINALIZING` 경로를 따른다.
+- 종료 처리는 한 곳으로 모여 시그널, `Stop`, `Shutdown`, 정상 종료가 겹쳐도 Finalizer는 한 번만 실행된다. Finalizer는 취소되지 않은 컨텍스트로 `shutdown_timeout`(기본 30초) 안에 끝나야 하며, 넘으면 경고만 남기고 강제 중단하지 않는다.
 - 서브커맨드는 `apps.WithCommand`로 등록한다.
-- Wails 같은 GUI 런타임은 `apps.WithCloseGuard`, `apps.CanClose(reason)`, `apps.Shutdown()`으로 종료를 연결한다(Wails를 import하지 않는다).
-- iOS(iPadOS) 앱은 호출자가 `os.Args`를 통제하지 못하고 시스템 인자(`-NSDocumentRevisionsDebugMode YES` 등)가 붙을 수 있다. 기본 동작은 알 수 없는 flag에서 종료하므로 `apps.WithArgs(nil)`로 프로세스 인자를 파싱하지 않게 한다. 로그 경로(기본 `./logs`)는 `WithLoggerInitializer` 안에서 `c.LogBasePath`로 앱 샌드박스 경로로 바꾼다. Wails는 iOS에서 `OnShutdown`을 호출하지 않으므로 `ApplicationWillTerminate` 이벤트에도 `apps.Shutdown()`을 연결하되, 이 이벤트가 오지 않을 수 있어 Finalizer에 의존하지 않도록 설계한다. 자세한 내용은 `apps` 패키지 문서를 본다.
+
+앱의 종류에 따라 종료 요청이 들어오는 경로가 다르다.
+
+### 종료 시그널 처리: Wails를 쓰지 않는 앱 (CLI, 서버)
+
+종료 요청은 프로세스 시그널(`Ctrl+C`, `SIGTERM`)이나 코드에서 부르는 `apps.Stop`으로 온다. 개발자는 `CreateAndRun`과 `WithPreparer`, `WithRunner`(또는 `CreateAndRun`의 Runner 인자), `WithFinalizer`만 쓰면 되고 종료 연결은 `apps`가 한다.
+
+| 실행 모드 | 상태 흐름 | 종료는 이렇게 시작된다 |
+|---|---|---|
+| 일반(`apps.RunAsNormal`, 기본) | Runner가 반환하면 `STOPPING → FINALIZING → DESTROYED` | Runner가 끝나면 정상 종료한다. 시그널이 오면 루트 컨텍스트를 취소하고 Runner가 `shutdown_timeout` 안에 반환하기를 기다린다. 그 안에 끝나면 시그널 종료 코드를 반환하고, 넘기면 종료 처리를 직접 실행한 뒤 프로세스를 끝낸다(최후 수단) |
+| 서버(`apps.RunAsServer`) | Runner가 반환해도 종료 요청이 올 때까지 `RUNNING`을 유지 | 시그널이나 `apps.Stop(exitCode)`가 오면 루트 컨텍스트를 취소한다. `exitCode`는 `CreateAndRun`이 반환하는 종료 코드가 된다 |
+
+- 서버 앱의 Runner는 모듈(HTTP 서버, 작업 루프 등)을 시작하고 반환해도 된다. 실제 일은 고루틴이 하고, 이 모듈들이 루트 컨텍스트 취소를 보고 멈춘다.
+- 종료 코드는 `CreateAndRun`이 돌려주므로 `os.Exit`는 호출하는 쪽(`main`)에서 한다.
+
+### 종료 시그널 처리: Wails 앱 (GUI, iOS)
+
+GUI 앱(Wails)과 iOS(iPadOS) 앱은 사용자가 창을 닫아 종료를 시작하므로 시그널이 아니라 Wails의 종료 훅을 `apps`에 연결해야 한다. 연결 방법, 샘플 코드, 동작 규칙, iOS 주의 사항은 [docs/wails.md](docs/wails.md)를 본다.
 
 ## ctxs: 요청 컨텍스트
 
@@ -103,6 +135,8 @@ logs.InfoContext(ctx, "order created", "order_id", id)
 ```
 
 `...Context` 함수는 컨텍스트의 요청 ID와 속성을 붙이고, 컨텍스트 없는 기존 함수(`logs.Info` 등)는 그대로 동작한다. 파일 로그는 JSON이며 `email`, `token`, `password`, `secret`, `note` 값은 항상 마스킹한다.
+
+로거는 직접 초기화하거나 `apps`가 설정으로 초기화한다. 초기화하지 않으면 `logs` 호출은 아무것도 하지 않는다. 초기화 방법, 설정 키와 환경변수, API 로그, 테스트 코드에서의 사용은 [docs/logs.md](docs/logs.md)를 본다.
 
 ## dbs: DB 접근
 
@@ -130,7 +164,7 @@ q, params, err := b.Build()
 - `SQLBuilder`의 SQL 조각은 상수 문자열이어야 한다(사용자 입력을 넣지 않는다).
 - 실행 가능한 전체 예는 [`dbs/example_test.go`](dbs/example_test.go)이다.
 
-## dss, utils
+## dss, utils: 데이터 구조와 유틸리티
 
 ```go
 c := dss.NewLRUCacheStore[string](100)           // 항목 수 상한 LRU
@@ -142,96 +176,10 @@ n, ok := utils.ToInt64("12")                     // 정수·실수·문자열·j
 utils.IfThenElse(n > 0, "positive", "other")     // 삼항 선택(두 값이 모두 먼저 계산된다)
 ```
 
-## 로그 상세
+## 기여
 
-
-```go
-// 1) 직접 초기화 : 콘솔 끄기 / 콘솔을 stderr 로 / 레벨 지정 / 파일 로그
-f, _ := logs.OpenFile("/tmp/myapp-logs", "myapp")     // <dir>/myapp-YYYYMMDD.log
-logs.Init(f, logs.WithConsoleFlag(false), logs.WithLevel(slog.LevelDebug))
-defer logs.Close()                                    // OpenFile 로 연 파일을 닫는다
-
-logs.Init(nil, logs.WithConsoleWriter(os.Stderr))     // 콘솔 로그만, stderr 로
-
-// 2) apps 가 설정으로 초기화 (옵트인)
-apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(apps.DefaultLoggerInitializer())) // 항상 설정대로 초기화
-
-apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppConf) error {
-    if os.Getenv("MYAPP_DEBUG") != "1" {
-        return nil                                                    // 켜지 않으면 logs 는 아무것도 하지 않는다
-    }
-    return apps.InitLogger(c, logs.WithConsoleFlag(false), logs.WithLevel(slog.LevelDebug))
-}))
-```
-
-- `apps.InitLogger(conf, opts...)` : 설정으로 기본 로거를 초기화한다. 콘솔은 `console_log`, 파일은 `<log_base_path>/<log_prefix 또는 앱 이름>-YYYYMMDD.log`, 레벨은 `verbose`(true 면 Debug, 아니면 Info)를 따르고, `opts` 로 덮어쓸 수 있다. `log_base_path` 의 기본값은 `logs.DefaultBasePath`(`./logs`, 실행하는 현재 위치 아래)이고 비워서 지정하면 파일은 쓰지 않는다. 로그 파일은 모든 Finalizer 가 끝난 뒤 apps 가 닫는다.
-- `apps.WithLoggerInitializer(h)` : 로거 초기화 핸들러를 등록한다. 설정 로딩 후 **모든 prepare 보다 먼저** 한 번 실행되므로(등록 순서와 무관) 이후 단계에서 로그를 남길 수 있다. 핸들러 안에서 `InitLogger` 를 호출하며, 환경변수나 서브커맨드(`apps.CommandName()`)에 따라 조건부로 켤 수 있다. 오류를 반환하면 prepare 실패와 같이 처리된다.
-- `apps.DefaultLoggerInitializer(opts...)` : 설정 그대로 `InitLogger(conf, opts...)` 를 호출하는 기본 핸들러를 만든다. `WithLoggerInitializer` 에 넘겨 별다른 코드 없이 로거를 초기화할 때 쓴다. `WithLoggerInitializer` 를 지정하지 않으면 apps 는 logs 를 건드리지 않는다.
-- 설정 키와 환경변수 : `console_log`(`--consoleLog`, `APP_CONSOLE_LOG`), `log_base_path`(`--logBasePath`, `APP_LOG_BASE_PATH`), `log_prefix`(`--logPrefix`, `APP_LOG_PREFIX`), `verbose`(`--verbose`, `APP_VERBOSE`). 환경변수가 플래그보다 우선한다.
-- API 로그(서버 인터페이스 로그) : `logs.NewAPILogger(fileOut, opts...)` 로 전용 로거(`*APILogger`, `Log`·`Close`)를 만든다. 레벨은 `logs.LevelAPI`(INFO 바로 위)로 고정이며 `WithLevel` 의 영향을 받지 않는다. 파일(JSON)에는 `level` 필드가 없고, 콘솔은 기본으로 끄며 켜면 `[API ]` 로 표시한다. 여러 개 만들어 쓸 수 있다.
-- 패키지 함수 `logs.API(...)` : `logs.InitAPI(fileOut, opts...)`(또는 `SetDefaultAPI`)로 기본 API 로거를 지정하면 그쪽으로, 지정하지 않으면 기본 로거(`logs.Init`)로 기록한다. `logs.Close()` 는 기본 로거와 기본 API 로거의 파일을 모두 닫는다.
-- 테스트 코드 : `logs/logtest` 의 `logtest.Init(t, opts...)` 로 기본 로거를 초기화한다. 디버그 로그가 해당 테스트의 `t.Log` 로 출력되고(`-v` 또는 실패 시 표시), 테스트가 끝나면 자동으로 해제된다. `logtest.Init(t, logtest.Silent())` 는 아무것도 출력하지 않고, `logtest.Init(t, logs.WithLevel(slog.LevelInfo))` 처럼 `logs` 옵션도 쓸 수 있다. 기본 로거는 전역이므로 `t.Parallel()` 테스트에서는 `logs.NewLogger(...)` 로 만든 로거를 주입한다.
-- 기존 `logs.InitForDev(w)` 와 `logs.NewLogger(...)` 는 그대로 동작한다.
-
-## common 편입 기준
-
-코드를 common에 올릴지는 아래 기준으로 판단한다.
-
-| 기준 | 내용 |
-|---|---|
-| 재사용 | 두 개 이상의 프로젝트가 같은 코드를 이미 갖고 있거나 갖게 될 것으로 예상한다. 아직 쓰이지 않아도 이후 프로젝트가 쓰도록 둘 수 있으며, 사용처가 없다는 이유만으로 제거하지 않는다 |
-| 스타일 통일 | 프로젝트마다 다르게 쓰던 표현(값 선택, 기본값 처리 등)을 공통 함수로 두어 코딩 스타일을 일관되게 한다 |
-| 도메인 무관 | 특정 서비스의 업무 지식이 없다 |
-| 안정성 | API가 작고 쉽게 바뀌지 않는다. 한 번 공개하면 바꾸기 어렵다 |
-| 표준 위임 | 표준 라이브러리와 같은 일을 하는 함수는 직접 구현하지 않고 표준 함수에 위임한다. 문자열 처리를 `utils.String` 하나로 쓸 수 있도록 표준과 겹치는 함수도 제공한다 |
-| 영역 | 라이프사이클, 컨텍스트, 로깅, DB 접근, 공통 데이터 구조, 변환·문자열·날짜 유틸 중 하나에 속한다 |
-
-패키지 책임과 의존 방향은 다음과 같다. 화살표 왼쪽 패키지는 오른쪽 패키지만 import할 수 있고, 새 코드는 맞는 패키지에 두거나 새 패키지로 만든다.
-
-| 패키지 | import할 수 있는 common 패키지 |
-|---|---|
-| `ctxs` | 없음 |
-| `utils` | 없음 |
-| `dss` | `utils` |
-| `logs` | `ctxs`, `utils` |
-| `dbs` | `ctxs`, `logs`, `dss` |
-| `apps` | `ctxs`, `logs`, `utils` |
-
-이 규칙은 `internal/depcheck`의 테스트가 검사한다. `dbs`는 DB 드라이버를 import하지 않으며 드라이버는 사용처가 고른다.
-
-## 개발
-
-```bash
-GOWORK=off go vet ./...
-GOWORK=off go test -race ./...
-CGO_ENABLED=0 GOWORK=off go build ./...   # cgo 없이 빌드된다
-GOWORK=off go fix -diff ./...             # 현대화 제안 확인
-```
-
-- `go.work`가 있는 상위 디렉터리에서 작업한다면 `GOWORK=off`를 붙인다.
-- `dbs`의 테스트는 `modernc.org/sqlite`(순수 Go, 테스트 전용)를 쓴다. PostgreSQL 서버를 대상으로 한 통합 테스트는 없으며 `$1` 변환과 DSN 조립만 단위 테스트로 검증한다.
-- 벤치마크: `go test -bench . ./ctxs ./logs ./dbs`.
-
-### 서비스와 함께 개발할 때 (Go workspace)
-
-일반 사용자는 이 절이 필요 없다. 이 라이브러리를 고치면서 서비스에 바로 반영해 보려면 저장소를 clone한 뒤 서비스와 함께 Go workspace로 묶는다. 같은 모듈 경로를 로컬 디렉터리로 해석하므로 서비스는 수정한 로컬 소스를 그대로 쓴다.
-
-```bash
-mkdir rcn && cd rcn
-git clone https://github.com/gtcheols/rcnd-common.git
-git clone https://github.com/gtcheols/<your-service>.git
-go work init ./rcnd-common ./<your-service>
-```
-
-- `go.work`는 개인 개발 환경 설정이므로 서비스 저장소에 커밋하지 않는다.
-- workspace를 쓰지 않으려면 서비스 `go.mod`에 `replace github.com/gtcheols/rcnd-common => ../rcnd-common`을 둘 수도 있다. 이 줄은 커밋하지 않거나 배포 전에 지운다.
-- workspace 밖(CI 등)에서는 `go.mod`의 `require`에 적은 공개 버전으로 빌드된다.
+이 저장소에 코드를 올리거나 고치려면 [CONTRIBUTING.md](CONTRIBUTING.md)를 본다. 코드를 올리는 기준, 패키지 의존 규칙, 테스트 방법, 서비스와 함께 개발하는 방법이 있다.
 
 ## 라이선스
 
 [MIT](LICENSE)
-
-## 참고
-
-- [Tutorial: Getting started with multi-module workspaces](https://go.dev/doc/tutorial/workspaces)
-- [Go Modules Reference: Workspaces](https://go.dev/ref/mod#workspaces)
