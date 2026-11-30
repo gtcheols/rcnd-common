@@ -23,20 +23,13 @@
 
 ## 설치
 
-모듈 경로는 `github.com/gtcheols/rcnd-common`이다. 저장소가 공개되면 `go get`으로 받는다.
+모듈 경로는 `github.com/gtcheols/rcnd-common`이다.
 
 ```bash
-go get github.com/gtcheols/rcnd-common@latest
+go get github.com/gtcheols/rcnd-common@v0.9.0
 ```
 
-비공개 상태이거나 로컬 소스를 직접 고치며 쓸 때는 저장소를 clone한 뒤 Go workspace로 연결한다. 같은 모듈 경로를 로컬 디렉터리로 해석하므로 `go get`이나 `GOPRIVATE` 설정이 필요 없다.
-
-```bash
-mkdir rcn && cd rcn
-git clone https://github.com/gtcheols/rcnd-common.git
-git clone https://github.com/gtcheols/<your-service>.git
-go work init ./rcnd-common ./<your-service>
-```
+현재 `v0.9`대이다. 1.0 이전에는 API가 바뀔 수 있으므로 `@latest` 대신 버전을 고정해서 쓰고, 올릴 때는 변경 내용을 확인한다.
 
 서비스 코드에서는 패키지 단위로 import한다.
 
@@ -48,7 +41,6 @@ import (
 )
 ```
 
-> `go.work`는 보통 커밋하지 않는다. workspace 밖(CI 등)에서 빌드할 때는 CI에서 `go.work`를 만들거나 서비스 `go.mod`에 `replace github.com/gtcheols/rcnd-common => ../rcnd-common`을 둔다. 공개 후에는 `require`로 버전을 지정하면 된다.
 
 ## 빠른 시작
 
@@ -219,6 +211,21 @@ GOWORK=off go fix -diff ./...             # 현대화 제안 확인
 - `go.work`가 있는 상위 디렉터리에서 작업한다면 `GOWORK=off`를 붙인다.
 - `dbs`의 테스트는 `modernc.org/sqlite`(순수 Go, 테스트 전용)를 쓴다. PostgreSQL 서버를 대상으로 한 통합 테스트는 없으며 `$1` 변환과 DSN 조립만 단위 테스트로 검증한다.
 - 벤치마크: `go test -bench . ./ctxs ./logs ./dbs`.
+
+### 서비스와 함께 개발할 때 (Go workspace)
+
+일반 사용자는 이 절이 필요 없다. 이 라이브러리를 고치면서 서비스에 바로 반영해 보려면 저장소를 clone한 뒤 서비스와 함께 Go workspace로 묶는다. 같은 모듈 경로를 로컬 디렉터리로 해석하므로 서비스는 수정한 로컬 소스를 그대로 쓴다.
+
+```bash
+mkdir rcn && cd rcn
+git clone https://github.com/gtcheols/rcnd-common.git
+git clone https://github.com/gtcheols/<your-service>.git
+go work init ./rcnd-common ./<your-service>
+```
+
+- `go.work`는 개인 개발 환경 설정이므로 서비스 저장소에 커밋하지 않는다.
+- workspace를 쓰지 않으려면 서비스 `go.mod`에 `replace github.com/gtcheols/rcnd-common => ../rcnd-common`을 둘 수도 있다. 이 줄은 커밋하지 않거나 배포 전에 지운다.
+- workspace 밖(CI 등)에서는 `go.mod`의 `require`에 적은 공개 버전으로 빌드된다.
 
 ## 라이선스
 
