@@ -463,11 +463,15 @@ func startScenarioFull(t *testing.T, dir, scenario string, env []string, args ..
 		for sc.Scan() {
 			line := sc.Text()
 			p.mu.Lock()
-			p.stdout.WriteString(line + "\n")
+			p.stdout.WriteString(line)
+			p.stdout.WriteString("\n")
 			p.mu.Unlock()
 			if strings.TrimSpace(line) == markerReady {
 				readyOnce.Do(func() { close(p.readyCh) })
 			}
+		}
+		if err := sc.Err(); err != nil {
+			t.Errorf("stdout scan: %v", err)
 		}
 	}()
 	go func() {
@@ -475,8 +479,12 @@ func startScenarioFull(t *testing.T, dir, scenario string, env []string, args ..
 		sc := bufio.NewScanner(errPipe)
 		for sc.Scan() {
 			p.mu.Lock()
-			p.stderr.WriteString(sc.Text() + "\n")
+			p.stderr.WriteString(sc.Text())
+			p.stderr.WriteString("\n")
 			p.mu.Unlock()
+		}
+		if err := sc.Err(); err != nil {
+			t.Errorf("stderr scan: %v", err)
 		}
 	}()
 
