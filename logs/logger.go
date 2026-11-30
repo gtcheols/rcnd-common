@@ -11,8 +11,6 @@ import (
 	"github.com/gtcheols/rcnd-common/utils"
 )
 
-// TODO: check log/slog docs (https://leapcell.medium.com/gos-slog-modern-structured-logging-made-easy-b8468ac71309)
-
 type Logger struct {
 	// base_logger
 	consoleLogger     *slog.Logger
