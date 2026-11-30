@@ -53,6 +53,9 @@ func BenchmarkSelectOneRow_StdSQL(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
+		if err := rows.Err(); err != nil {
+			b.Fatal(err)
+		}
 		rows.Close()
 	}
 }
@@ -85,6 +88,9 @@ func BenchmarkSelect100Rows_StdSQL(b *testing.B) {
 				b.Fatal(err)
 			}
 			out = append(out, u)
+		}
+		if err := rows.Err(); err != nil {
+			b.Fatal(err)
 		}
 		rows.Close()
 	}

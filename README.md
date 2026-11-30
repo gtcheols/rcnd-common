@@ -126,7 +126,7 @@ err = dbs.RunTx(ctx, db, func(ctx context.Context) error {
 	return err // nil 이면 커밋, 오류·panic 이면 롤백. 같은 ctx 의 쿼리는 자동으로 참여한다
 })
 
-b := dbs.NewBuilder("SELECT id, name FROM users").
+b := dbs.NewSQLBuilder("SELECT id, name FROM users").
 	WhereIf(name != "", "name LIKE :name", dbs.P{"name": "%" + name + "%"}).
 	OrderBy("id").Limit(20)
 q, params, err := b.Build()
@@ -135,7 +135,7 @@ q, params, err := b.Build()
 - `:name` 바인딩은 구조체, 맵, `dbs.P`를 받고 슬라이스는 `IN` 목록으로 펼쳐진다. 값은 SQL에 합쳐지지 않는다.
 - 결과는 `db` 태그(없으면 필드 이름 소문자)로 구조체에 매핑한다. `SelectOne`은 정확히 한 건을 요구하며 없으면 `dbs.ErrNotFound`이다.
 - 쿼리 로그에 요청 ID, 소요 시간, 행 수, 트랜잭션 여부가 남고 기본 100ms 이상이면 `slow query suspected` 경고를 남긴다. 파라미터는 `log_params`로 켠 때만 기록하며 민감한 키는 마스킹한다.
-- `Builder`의 SQL 조각은 상수 문자열이어야 한다(사용자 입력을 넣지 않는다).
+- `SQLBuilder`의 SQL 조각은 상수 문자열이어야 한다(사용자 입력을 넣지 않는다).
 - 실행 가능한 전체 예는 [`dbs/example_test.go`](dbs/example_test.go)이다.
 
 ## dss, utils

@@ -1,8 +1,10 @@
-package utils
+package utils_test
 
 import (
 	"testing"
 	"time"
+
+	"github.com/gtcheols/rcnd-common/utils"
 )
 
 func TestDate(t *testing.T) {
@@ -20,7 +22,7 @@ func TestDate_GetTimestamp(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := Date.GetTimestamp()
+			result := utils.Date.GetTimestamp()
 			t.Logf("get %s", result)
 		})
 	}
@@ -32,13 +34,13 @@ func TestDate_FormatAs(t *testing.T) {
 		tm   time.Time
 		fm   string
 	}{
-		{"with_timestamp_format", time.Now(), TimestampFm},
-		{"with_date_format", time.Now(), DateFm},
+		{"with_timestamp_format", time.Now(), utils.TimestampFm},
+		{"with_date_format", time.Now(), utils.DateFm},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := Date.FormatAs(tt.tm, tt.fm)
+			result := utils.Date.FormatAs(tt.tm, tt.fm)
 			t.Logf("FormatAs with %s : %s", tt.fm, result)
 		})
 	}
@@ -51,18 +53,18 @@ func TestDate_Formats(t *testing.T) {
 		fm   string
 		want string
 	}{
-		{"timestamp", TimestampFm, "20260307090504"},
-		{"date", DateFm, "20260307"},
-		{"date_hour", DateHourFm, "2026030709"},
+		{"timestamp", utils.TimestampFm, "20260307090504"},
+		{"date", utils.DateFm, "20260307"},
+		{"date_hour", utils.DateHourFm, "2026030709"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Date.FormatAs(tm, tt.fm); got != tt.want {
+			if got := utils.Date.FormatAs(tm, tt.fm); got != tt.want {
 				t.Errorf("FormatAs(%q) = %q; want %q", tt.fm, got, tt.want)
 			}
 		})
 	}
-	if got := Date.FormatTimestamp(tm); got != "20260307090504" {
+	if got := utils.Date.FormatTimestamp(tm); got != "20260307090504" {
 		t.Errorf("FormatTimestamp = %q", got)
 	}
 }
@@ -78,7 +80,7 @@ func TestDate_FormatTimestamp(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := Date.FormatTimestamp(tt.tm)
+			result := utils.Date.FormatTimestamp(tt.tm)
 			t.Logf("FormatTimestamp : %s", result)
 		})
 	}

@@ -6,16 +6,16 @@ import (
 	"testing"
 )
 
-func newBindDB(style PlaceholderStyle) *DB {
+func newTestBindDB(style PlaceholderStyle) *DB {
 	return newDB(nil, &settings{style: style})
 }
 
-type bindBase struct {
+type testBindBase struct {
 	Region string
 }
 
-type bindParams struct {
-	bindBase
+type testBindParams struct {
+	testBindBase
 	ID     int64
 	Name   string `db:"user_name"`
 	Skip   string `db:"-"`
@@ -52,13 +52,13 @@ func TestBindQuery(t *testing.T) {
 		{"extra params ignored", Question, "a = :a", map[string]any{"a": 1, "zz": 2}, "a = ?", []any{1}},
 		{"nil value", Question, "a = :a", map[string]any{"a": nil}, "a = ?", []any{nil}},
 		{"struct tags and embedded", Question, "r = :region AND i = :id AND n = :user_name AND s = :STATUS",
-			bindParams{Region: "kr", ID: 5, Name: "kim", Status: "on"}, "r = ? AND i = ? AND n = ? AND s = ?", []any{"kr", int64(5), "kim", "on"}},
-		{"struct pointer", Question, "i = :id", &bindParams{ID: 9}, "i = ?", []any{int64(9)}},
+			testBindParams{Region: "kr", ID: 5, Name: "kim", Status: "on"}, "r = ? AND i = ? AND n = ? AND s = ?", []any{"kr", int64(5), "kim", "on"}},
+		{"struct pointer", Question, "i = :id", &testBindParams{ID: 9}, "i = ?", []any{int64(9)}},
 		{"typed map", Question, "a = :a", map[string]string{"a": "x"}, "a = ?", []any{"x"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, args, err := newBindDB(c.style).bindQuery(c.sql, c.params)
+			got, args, err := newTestBindDB(c.style).bindQuery(c.sql, c.params)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -70,7 +70,7 @@ func TestBindQuery(t *testing.T) {
 }
 
 func TestBindQueryErrors(t *testing.T) {
-	d := newBindDB(Question)
+	d := newTestBindDB(Question)
 	cases := []struct {
 		name   string
 		sql    string
@@ -79,9 +79,9 @@ func TestBindQueryErrors(t *testing.T) {
 	}{
 		{"missing from map", "a = :a", map[string]any{}, ErrMissingParam},
 		{"missing from nil", "a = :a", nil, ErrMissingParam},
-		{"missing from struct", "a = :nope", bindParams{}, ErrMissingParam},
-		{"skipped struct field", "a = :skip", bindParams{}, ErrMissingParam},
-		{"unexported struct field", "a = :hidden", bindParams{}, ErrMissingParam},
+		{"missing from struct", "a = :nope", testBindParams{}, ErrMissingParam},
+		{"skipped struct field", "a = :skip", testBindParams{}, ErrMissingParam},
+		{"unexported struct field", "a = :hidden", testBindParams{}, ErrMissingParam},
 		{"empty slice", "a IN (:a)", map[string]any{"a": []int{}}, ErrEmptyInList},
 		{"unsupported params", "a = :a", 42, ErrMissingParam},
 	}
@@ -95,7 +95,7 @@ func TestBindQueryErrors(t *testing.T) {
 }
 
 func TestBindQueryCachesParsedSQL(t *testing.T) {
-	d := newBindDB(Question)
+	d := newTestBindDB(Question)
 	for range 3 {
 		if _, _, err := d.bindQuery("a = :a", map[string]any{"a": 1}); err != nil {
 			t.Fatal(err)

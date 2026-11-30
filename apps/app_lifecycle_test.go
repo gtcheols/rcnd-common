@@ -1,7 +1,7 @@
 package apps_test
 
 // 루트 컨텍스트, 상태 전이, 종료 처리(Finalizer 컨텍스트·panic 격리·마감), 시그널 흐름, shutdown_timeout 을 검증한다.
-// app_test.go 와 같은 방식으로 시나리오마다 별도 프로세스에서 실행한다.
+// app_svc_test.go 와 같은 방식으로 시나리오마다 별도 프로세스에서 실행한다.
 
 import (
 	"context"

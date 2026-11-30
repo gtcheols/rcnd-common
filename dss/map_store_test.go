@@ -1,4 +1,4 @@
-package dss
+package dss_test
 
 import (
 	"encoding/json"
@@ -6,10 +6,12 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+
+	"github.com/gtcheols/rcnd-common/dss"
 )
 
 func TestMapStore_PutGetDel(t *testing.T) {
-	v := &MapStore{} // zero-value 에서도 동작
+	v := &dss.MapStore{} // zero-value 에서도 동작
 	if _, ok := v.Get("a", nil); ok {
 		t.Fatal("empty store must not contain a")
 	}
@@ -35,7 +37,7 @@ func TestMapStore_PutGetDel(t *testing.T) {
 }
 
 func TestMapStore_KeysIsEmptyMap(t *testing.T) {
-	v := NewMapStore(nil)
+	v := dss.NewMapStore(nil)
 	if !v.IsEmpty() {
 		t.Error("new store should be empty")
 	}
@@ -55,13 +57,13 @@ func TestMapStore_KeysIsEmptyMap(t *testing.T) {
 	if v.IsContain("c") {
 		t.Error("Map() must return a copy")
 	}
-	if got := (&MapStore{}).Map(); got == nil || len(got) != 0 {
+	if got := (&dss.MapStore{}).Map(); got == nil || len(got) != 0 {
 		t.Errorf("zero-value Map() = %v", got)
 	}
 }
 
 func TestMapStore_GetStr(t *testing.T) {
-	v := NewMapStore(map[string]any{
+	v := dss.NewMapStore(map[string]any{
 		"s": "x", "i": 5, "l": int64(6), "f": 1.5, "f0": 3.0, "b": true, "n": nil,
 	})
 	tests := []struct {
@@ -81,7 +83,7 @@ func TestMapStore_GetStr(t *testing.T) {
 }
 
 func TestMapStore_GetStr_Composite(t *testing.T) {
-	v := NewMapStore(map[string]any{
+	v := dss.NewMapStore(map[string]any{
 		"m": map[string]any{"a": 1}, "l": []any{"a", 1},
 	})
 	tests := []struct{ key, want string }{
@@ -95,7 +97,7 @@ func TestMapStore_GetStr_Composite(t *testing.T) {
 }
 
 func TestMapStore_GetInt(t *testing.T) {
-	v := NewMapStore(map[string]any{
+	v := dss.NewMapStore(map[string]any{
 		"i": 3, "l": int64(4), "f": 7.0, "fh": 1.5, "fn": -1.5, "nan": math.NaN(),
 		"inf": math.Inf(1), "big": 1e20, "s": " 12 ", "bad": "abc",
 		"maxs": "9223372036854775807", "ovs": "9223372036854775808", "n": nil,
@@ -127,7 +129,7 @@ func TestMapStore_GetInt(t *testing.T) {
 }
 
 func TestMapStore_GetBool(t *testing.T) {
-	v := NewMapStore(map[string]any{
+	v := dss.NewMapStore(map[string]any{
 		"t": true, "f": false, "T": "TRUE", "F": "false", "y": "Y", "n": "n", "sp": " y ",
 		"bad": "maybe", "nil": nil,
 	})
@@ -151,7 +153,7 @@ func TestMapStore_GetBool(t *testing.T) {
 
 func TestMapStore_GetStrs(t *testing.T) {
 	def := []string{"d"}
-	v := NewMapStore(map[string]any{
+	v := dss.NewMapStore(map[string]any{
 		"ss": []string{"a", "b"}, "any": []any{"a", 1, true}, "one": "x",
 		"nilelem": []any{"a", nil}, "m": map[string]any{}, "n": nil,
 	})
@@ -173,12 +175,12 @@ func TestMapStore_GetStrs(t *testing.T) {
 }
 
 func TestMapStore_GetMapStore(t *testing.T) {
-	inner := NewMapStore(map[string]any{"k": 1})
-	v := NewMapStore(map[string]any{
+	inner := dss.NewMapStore(map[string]any{"k": 1})
+	v := dss.NewMapStore(map[string]any{
 		"m": map[string]any{"a": "b"}, "p": inner, "s": "str",
 		"list":  []any{map[string]any{"a": 1}, inner},
 		"lmap":  []map[string]any{{"a": 1}},
-		"lst":   []*MapStore{inner},
+		"lst":   []*dss.MapStore{inner},
 		"badls": []any{map[string]any{}, 1},
 	})
 	if s, ok := v.GetMapStore("m"); !ok || s.GetStrVal("a") != "b" {
@@ -212,8 +214,8 @@ func TestMapStore_GetMapStore(t *testing.T) {
 }
 
 func TestMapStore_GetStrMapAnyMap(t *testing.T) {
-	inner := NewMapStore(map[string]any{"k": 1})
-	v := NewMapStore(map[string]any{
+	inner := dss.NewMapStore(map[string]any{"k": 1})
+	v := dss.NewMapStore(map[string]any{
 		"sm": map[string]string{"a": "b"}, "am": map[string]any{"a": 1, "n": nil},
 		"ms": inner, "s": "x",
 	})
@@ -245,8 +247,8 @@ func TestMapStore_GetStrMapAnyMap(t *testing.T) {
 }
 
 func TestMapStore_JSON(t *testing.T) {
-	v := NewMapStore(nil)
-	if v.JSON() != "{}" || (&MapStore{}).JSON() != "{}" {
+	v := dss.NewMapStore(nil)
+	if v.JSON() != "{}" || (&dss.MapStore{}).JSON() != "{}" {
 		t.Errorf("empty JSON = %s", v.JSON())
 	}
 	v.PutStr("a", "b")
@@ -254,18 +256,18 @@ func TestMapStore_JSON(t *testing.T) {
 		t.Errorf("JSON = %s", v.JSON())
 	}
 
-	type wrap struct{ S *MapStore }
+	type wrap struct{ S *dss.MapStore }
 	bs, err := json.Marshal(wrap{S: v})
 	if err != nil || string(bs) != `{"S":{"a":"b"}}` {
 		t.Errorf("Marshal wrap = %s,%v", bs, err)
 	}
-	if bs, _ := json.Marshal(&MapStore{}); string(bs) != "{}" {
+	if bs, _ := json.Marshal(&dss.MapStore{}); string(bs) != "{}" {
 		t.Errorf("zero-value Marshal = %s", bs)
 	}
 }
 
 func TestMapStore_UnmarshalJSON(t *testing.T) {
-	v := NewMapStore(map[string]any{"old": 1})
+	v := dss.NewMapStore(map[string]any{"old": 1})
 	if err := json.Unmarshal([]byte(`{"a":1}`), v); err != nil {
 		t.Fatal(err)
 	}
@@ -286,8 +288,8 @@ func TestMapStore_UnmarshalJSON(t *testing.T) {
 }
 
 func TestMapStore_CopyStore(t *testing.T) {
-	dst := NewMapStore(map[string]any{"a": 1, "keep": 2})
-	src := NewMapStore(map[string]any{"a": 9, "b": 3})
+	dst := dss.NewMapStore(map[string]any{"a": 1, "keep": 2})
+	src := dss.NewMapStore(map[string]any{"a": 9, "b": 3})
 	dst.CopyStore(src)
 	if dst.GetIntVal("a") != 9 || dst.GetIntVal("b") != 3 || dst.GetIntVal("keep") != 2 {
 		t.Errorf("CopyStore result = %s", dst.JSON())
@@ -298,5 +300,5 @@ func TestMapStore_CopyStore(t *testing.T) {
 	}
 
 	dst.CopyStore(nil)
-	(&MapStore{}).CopyStore(src) // lazy init, no panic
+	(&dss.MapStore{}).CopyStore(src) // lazy init, no panic
 }

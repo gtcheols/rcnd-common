@@ -1,4 +1,4 @@
-package utils
+package utils_test
 
 import (
 	"encoding/json"
@@ -6,6 +6,8 @@ import (
 	"math"
 	"testing"
 	"time"
+
+	"github.com/gtcheols/rcnd-common/utils"
 )
 
 func TestString_Default(t *testing.T) {
@@ -21,7 +23,7 @@ func TestString_Default(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.Default(tt.param1, tt.param2)
+			result := utils.String.Default(tt.param1, tt.param2)
 			if result != tt.expected {
 				t.Errorf("Default(%s, %s) = %s; expected = %s", tt.param1, tt.param2, result, tt.expected)
 			}
@@ -42,7 +44,7 @@ func TestString_Int64ToStr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.Int64ToStr(tt.param1)
+			result := utils.String.Int64ToStr(tt.param1)
 			if result != tt.expected {
 				t.Errorf("Int64ToStr(%d) = %s; expected = %s", tt.param1, result, tt.expected)
 			}
@@ -61,7 +63,7 @@ func TestString_IntToStr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.IntToStr(tt.param1)
+			result := utils.String.IntToStr(tt.param1)
 			if result != tt.expected {
 				t.Errorf("IntToStr(%d) = %s; expected = %s", tt.param1, result, tt.expected)
 			}
@@ -80,7 +82,7 @@ func TestString_Float64ToStr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.Float64ToStr(tt.param1)
+			result := utils.String.Float64ToStr(tt.param1)
 			if result != tt.expected {
 				t.Errorf("Float64ToStr(%f) = %s; expectd = %s", tt.param1, result, tt.expected)
 			}
@@ -99,7 +101,7 @@ func TestString_Float32ToStr(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.Float32ToStr(tt.param1)
+			result := utils.String.Float32ToStr(tt.param1)
 			if result != tt.expected {
 				t.Errorf("Float32ToStr(%f) = %s; expected = %s", tt.param1, result, tt.expected)
 			}
@@ -120,7 +122,7 @@ func TestString_Str2Int(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.Str2Int(tt.param1, tt.param2)
+			result := utils.String.Str2Int(tt.param1, tt.param2)
 			if result != tt.expected {
 				t.Errorf("Str2Int(%s, %d) = %d; expected = %d", tt.param1, tt.param2, result, tt.expected)
 			}
@@ -141,7 +143,7 @@ func TestString_Str2Int64(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.Str2Int64(tt.param1, tt.param2)
+			result := utils.String.Str2Int64(tt.param1, tt.param2)
 			if result != tt.expected {
 				t.Errorf("Str2Int64(%s, %d) = %d; expected = %d", tt.param1, tt.param2, result, tt.expected)
 			}
@@ -162,7 +164,7 @@ func TestString_CutFirst(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.CutFirst(tt.param1, tt.param2)
+			result := utils.String.CutFirst(tt.param1, tt.param2)
 			if result != tt.expected {
 				t.Errorf("CutFirst(%s, %s) = %s; expected = %s", tt.param1, tt.param2, result, tt.expected)
 			}
@@ -201,7 +203,7 @@ func TestString_ToString(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result := String.ToString(tt.param)
+			result := utils.String.ToString(tt.param)
 			if result != tt.expected {
 				t.Errorf("ToString(%v) = %q; expected = %q", tt.param, result, tt.expected)
 			}
@@ -223,7 +225,7 @@ func TestString_ContainInSlice(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := String.ContainInSlice(tt.sl, tt.str); got != tt.want {
+			if got := utils.String.ContainInSlice(tt.sl, tt.str); got != tt.want {
 				t.Errorf("ContainInSlice(%v, %q) = %v; want %v", tt.sl, tt.str, got, tt.want)
 			}
 		})

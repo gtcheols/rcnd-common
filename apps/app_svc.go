@@ -79,7 +79,7 @@ type appSvc struct {
 	destroyOnce  sync.Once // 종료 처리는 한 번만 실행 (시그널 핸들러와 CreateAndRun 의 defer 가 모두 runShutdown 을 호출)
 
 	mu                sync.Mutex         // state, ctx, shutdownTimeout 보호 (시그널 고루틴과 메인 흐름이 함께 접근)
-	state             AppState           // 상태 (app_state.go)
+	state             AppState           // 상태 (app_lifecycle.go)
 	ctx               context.Context    // 루트 컨텍스트. 3단계에서 AppInfo 를 담은 것으로 교체된다
 	cancel            context.CancelFunc // 루트 컨텍스트 취소 함수
 	shutdownTimeout   time.Duration      // Finalizer 전체가 공유하는 마감 (shutdown_timeout)
@@ -647,7 +647,7 @@ func createApp(appName string, runner RunHandler, opts ...AppOption) (*appSvc, e
 		return app, err
 	}
 
-	// 시그널 : 취소를 먼저 전파하고 메인 흐름이 정리할 시간을 준다. (app_shutdown.go 의 onSignal)
+	// 시그널 : 취소를 먼저 전파하고 메인 흐름이 정리할 시간을 준다. (app_lifecycle.go 의 onSignal)
 	a := app
 	notifySignal(a.onSignal)
 

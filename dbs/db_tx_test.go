@@ -309,8 +309,9 @@ func TestRunTxOptions(t *testing.T) {
 
 func TestRunTxNilContext(t *testing.T) {
 	db, _ := newTestDB(t)
-	//nolint:staticcheck // nil 컨텍스트를 방어하는지 확인한다
-	if err := dbs.RunTx(nil, db, func(ctx context.Context) error { return addUser(ctx, db, "a") }); err != nil {
+	// nil 컨텍스트를 방어하는지 확인한다. 리터럴 nil 은 린터가 막으므로 nil 값 변수로 넘긴다.
+	var nilCtx context.Context
+	if err := dbs.RunTx(nilCtx, db, func(ctx context.Context) error { return addUser(ctx, db, "a") }); err != nil {
 		t.Fatal(err)
 	}
 }

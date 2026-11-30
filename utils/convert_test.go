@@ -1,10 +1,12 @@
-package utils
+package utils_test
 
 import (
 	"encoding/json"
 	"fmt"
 	"math"
 	"testing"
+
+	"github.com/gtcheols/rcnd-common/utils"
 )
 
 func TestToInt64(t *testing.T) {
@@ -55,7 +57,7 @@ func TestToInt64(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := ToInt64(tt.in)
+			got, ok := utils.ToInt64(tt.in)
 			if got != tt.want || ok != tt.ok {
 				t.Errorf("ToInt64(%#v) = %d,%v; want %d,%v", tt.in, got, ok, tt.want, tt.ok)
 			}
@@ -88,7 +90,7 @@ func TestToBool(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, ok := ToBool(tt.in)
+			got, ok := utils.ToBool(tt.in)
 			if got != tt.want || ok != tt.ok {
 				t.Errorf("ToBool(%#v) = %v,%v; want %v,%v", tt.in, got, ok, tt.want, tt.ok)
 			}
@@ -97,9 +99,9 @@ func TestToBool(t *testing.T) {
 }
 
 func ExampleToInt64() {
-	fmt.Println(ToInt64(" 12 "))
-	fmt.Println(ToInt64(3.9))
-	fmt.Println(ToInt64("abc"))
+	fmt.Println(utils.ToInt64(" 12 "))
+	fmt.Println(utils.ToInt64(3.9))
+	fmt.Println(utils.ToInt64("abc"))
 	// Output:
 	// 12 true
 	// 3 true
@@ -107,8 +109,8 @@ func ExampleToInt64() {
 }
 
 func ExampleToBool() {
-	fmt.Println(ToBool("Y"))
-	fmt.Println(ToBool("maybe"))
+	fmt.Println(utils.ToBool("Y"))
+	fmt.Println(utils.ToBool("maybe"))
 	// Output:
 	// true true
 	// false false

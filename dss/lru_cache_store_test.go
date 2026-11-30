@@ -1,13 +1,15 @@
-package dss
+package dss_test
 
 import (
 	"fmt"
 	"sync"
 	"testing"
+
+	"github.com/gtcheols/rcnd-common/dss"
 )
 
 func TestLRUCacheStore_PutGet(t *testing.T) {
-	c := NewLRUCacheStore[int](2)
+	c := dss.NewLRUCacheStore[int](2)
 
 	if _, ok := c.Get("a"); ok {
 		t.Fatalf("empty cache returned a value")
@@ -29,13 +31,13 @@ func TestLRUCacheStore_PutGet(t *testing.T) {
 func TestLRUCacheStore_EvictsLeastRecentlyUsed(t *testing.T) {
 	tests := []struct {
 		name    string
-		steps   func(c *LRUCacheStore[string])
+		steps   func(c *dss.LRUCacheStore[string])
 		evicted []string
 		kept    []string
 	}{
 		{
 			name: "insertion order",
-			steps: func(c *LRUCacheStore[string]) {
+			steps: func(c *dss.LRUCacheStore[string]) {
 				c.Put("a", "1")
 				c.Put("b", "2")
 				c.Put("c", "3")
@@ -45,7 +47,7 @@ func TestLRUCacheStore_EvictsLeastRecentlyUsed(t *testing.T) {
 		},
 		{
 			name: "Get refreshes recency",
-			steps: func(c *LRUCacheStore[string]) {
+			steps: func(c *dss.LRUCacheStore[string]) {
 				c.Put("a", "1")
 				c.Put("b", "2")
 				c.Get("a")
@@ -56,7 +58,7 @@ func TestLRUCacheStore_EvictsLeastRecentlyUsed(t *testing.T) {
 		},
 		{
 			name: "Put on existing key refreshes recency and overwrites",
-			steps: func(c *LRUCacheStore[string]) {
+			steps: func(c *dss.LRUCacheStore[string]) {
 				c.Put("a", "1")
 				c.Put("b", "2")
 				c.Put("a", "1x")
@@ -67,7 +69,7 @@ func TestLRUCacheStore_EvictsLeastRecentlyUsed(t *testing.T) {
 		},
 		{
 			name: "Contains does not refresh recency",
-			steps: func(c *LRUCacheStore[string]) {
+			steps: func(c *dss.LRUCacheStore[string]) {
 				c.Put("a", "1")
 				c.Put("b", "2")
 				c.Contains("a")
@@ -79,7 +81,7 @@ func TestLRUCacheStore_EvictsLeastRecentlyUsed(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := NewLRUCacheStore[string](2)
+			c := dss.NewLRUCacheStore[string](2)
 			tt.steps(c)
 			for _, k := range tt.evicted {
 				if c.Contains(k) {
@@ -99,7 +101,7 @@ func TestLRUCacheStore_EvictsLeastRecentlyUsed(t *testing.T) {
 }
 
 func TestLRUCacheStore_OverwriteValue(t *testing.T) {
-	c := NewLRUCacheStore[string](2)
+	c := dss.NewLRUCacheStore[string](2)
 	c.Put("a", "old")
 	c.Put("a", "new")
 	if got, _ := c.Get("a"); got != "new" {
@@ -111,7 +113,7 @@ func TestLRUCacheStore_OverwriteValue(t *testing.T) {
 }
 
 func TestLRUCacheStore_Clear(t *testing.T) {
-	c := NewLRUCacheStore[int](3)
+	c := dss.NewLRUCacheStore[int](3)
 	c.Put("a", 1)
 	c.Put("b", 2)
 
@@ -135,14 +137,14 @@ func TestLRUCacheStore_Clear(t *testing.T) {
 
 func TestLRUCacheStore_InvalidInput(t *testing.T) {
 	for _, capacity := range []int{0, -1} {
-		c := NewLRUCacheStore[int](capacity)
+		c := dss.NewLRUCacheStore[int](capacity)
 		c.Put("a", 1)
 		if c.Len() != 0 || c.Contains("a") {
 			t.Errorf("capacity %d stored an item", capacity)
 		}
 	}
 
-	c := NewLRUCacheStore[int](1)
+	c := dss.NewLRUCacheStore[int](1)
 	c.Put("", 1)
 	if c.Len() != 0 {
 		t.Errorf("empty key was stored")
@@ -153,7 +155,7 @@ func TestLRUCacheStore_InvalidInput(t *testing.T) {
 }
 
 func TestLRUCacheStore_ZeroValueStored(t *testing.T) {
-	c := NewLRUCacheStore[int](1)
+	c := dss.NewLRUCacheStore[int](1)
 	c.Put("z", 0)
 	if got, ok := c.Get("z"); !ok || got != 0 {
 		t.Errorf("Get(z) = %v, %v, want 0, true (zero value must be distinguishable from a miss)", got, ok)
@@ -161,7 +163,7 @@ func TestLRUCacheStore_ZeroValueStored(t *testing.T) {
 }
 
 func TestLRUCacheStore_Concurrent(t *testing.T) {
-	c := NewLRUCacheStore[int](8)
+	c := dss.NewLRUCacheStore[int](8)
 	var wg sync.WaitGroup
 	for g := range 8 {
 		wg.Add(1)

@@ -19,14 +19,14 @@ func newTestLogger(t *testing.T, opts ...LoggerOption) (l *Logger, con, file *by
 	return NewLogger(file, all...), con, file
 }
 
-func reqCtx() context.Context {
+func testReqCtx() context.Context {
 	ctx := ctxs.WithRequestID(context.Background(), "req-1")
 	ctx = ctxs.WithAttr(ctx, "module", "sync")
 	return ctxs.WithAttr(ctx, "user", "kim")
 }
 
-// jsonLine 은 파일 로그의 마지막 줄을 맵으로 해석한다.
-func jsonLine(t *testing.T, file *bytes.Buffer) map[string]any {
+// testJSONLine 은 파일 로그의 마지막 줄을 맵으로 해석한다.
+func testJSONLine(t *testing.T, file *bytes.Buffer) map[string]any {
 	t.Helper()
 	lines := strings.Split(strings.TrimSpace(file.String()), "\n")
 	var m map[string]any
@@ -38,7 +38,7 @@ func jsonLine(t *testing.T, file *bytes.Buffer) map[string]any {
 
 func TestContextLogAddsRequestIDAndAttrs(t *testing.T) {
 	l, con, file := newTestLogger(t)
-	l.InfoContext(reqCtx(), "photo applied", "count", 3)
+	l.InfoContext(testReqCtx(), "photo applied", "count", 3)
 
 	// 콘솔 : [LEVEL] [request_id] 메시지, 컨텍스트 속성 다음 호출 속성
 	if got, want := strings.TrimSpace(con.String()), "[INFO] [req-1] photo applied module=sync user=kim count=3"; got != want {
@@ -56,7 +56,7 @@ func TestContextLogAddsRequestIDAndAttrs(t *testing.T) {
 		}
 		prev = i
 	}
-	m := jsonLine(t, file)
+	m := testJSONLine(t, file)
 	if m["request_id"] != "req-1" || m["module"] != "sync" || m["level"] != "INFO" {
 		t.Fatalf("file log = %v", m)
 	}
@@ -88,7 +88,7 @@ func TestLogWithoutContextHasNoContextAttrs(t *testing.T) {
 	if got, want := strings.TrimSpace(con.String()), "[INFO] plain k=v"; got != want {
 		t.Fatalf("console = %q, want %q", got, want)
 	}
-	m := jsonLine(t, file)
+	m := testJSONLine(t, file)
 	if _, ok := m["request_id"]; ok {
 		t.Fatalf("request_id must not appear: %v", m)
 	}
@@ -97,7 +97,8 @@ func TestLogWithoutContextHasNoContextAttrs(t *testing.T) {
 	con.Reset()
 	file.Reset()
 	l.InfoContext(context.Background(), "plain", "k", "v")
-	l.InfoContext(nil, "plain", "k", "v") // nil 컨텍스트도 방어한다
+	var nilCtx context.Context               // 리터럴 nil 은 린터가 막으므로 nil 값 변수로 넘긴다
+	l.InfoContext(nilCtx, "plain", "k", "v") // nil 컨텍스트도 방어한다
 	if got := strings.Count(con.String(), "[INFO] plain k=v\n"); got != 2 {
 		t.Fatalf("console = %q", con.String())
 	}
@@ -113,7 +114,7 @@ func TestWarnLevel(t *testing.T) {
 	if strings.Contains(con.String(), "hidden") || !strings.Contains(con.String(), "[WARN] shown") {
 		t.Fatalf("console = %q", con.String())
 	}
-	if m := jsonLine(t, file); m["level"] != "WARN" || m["msg"] != "shown" {
+	if m := testJSONLine(t, file); m["level"] != "WARN" || m["msg"] != "shown" {
 		t.Fatalf("file = %v", m)
 	}
 
@@ -122,7 +123,7 @@ func TestWarnLevel(t *testing.T) {
 	file.Reset()
 	l.SetLevel(slog.LevelError)
 	l.Warn("hidden")
-	l.WarnContext(reqCtx(), "hidden")
+	l.WarnContext(testReqCtx(), "hidden")
 	if con.Len() != 0 || file.Len() != 0 {
 		t.Fatalf("warn must be filtered: console=%q file=%q", con.String(), file.String())
 	}
@@ -138,7 +139,7 @@ func TestContextAttrsAreMasked(t *testing.T) {
 	l, con, file := newTestLogger(t, WithMaskCols([]string{"phone_num", "password"}))
 	l.InfoContext(ctx, "masked")
 
-	m := jsonLine(t, file)
+	m := testJSONLine(t, file)
 	if m["email"] != "k***@example.com" || m["password"] != "***" || m["module"] != "sync" {
 		t.Fatalf("file masking = %v", m)
 	}
@@ -165,7 +166,7 @@ func TestSameKeyInCallAndContextBothPrinted(t *testing.T) {
 func TestContextLogKeepsAttrsAfterWithGroup(t *testing.T) {
 	l, con, file := newTestLogger(t)
 	g := l.WithGroup("g")
-	g.InfoContext(reqCtx(), "grouped")
+	g.InfoContext(testReqCtx(), "grouped")
 	if !strings.Contains(con.String(), "[INFO] [req-1] grouped module=sync") {
 		t.Fatalf("console = %q", con.String())
 	}
@@ -176,7 +177,7 @@ func TestContextLogKeepsAttrsAfterWithGroup(t *testing.T) {
 
 func TestContextLogDoesNotModifyContextAttrs(t *testing.T) {
 	l, _, _ := newTestLogger(t)
-	ctx := reqCtx()
+	ctx := testReqCtx()
 	before := len(ctxs.Attrs(ctx))
 	for range 3 {
 		l.InfoContext(ctx, "m", "extra", 1)
@@ -189,18 +190,18 @@ func TestContextLogDoesNotModifyContextAttrs(t *testing.T) {
 func TestPackageContextFunctions(t *testing.T) {
 	SetDefault(nil)
 	// 기본 로거가 없으면 아무것도 하지 않는다
-	DebugContext(reqCtx(), "x")
-	InfoContext(reqCtx(), "x")
-	WarnContext(reqCtx(), "x")
-	ErrorContext(reqCtx(), "x")
+	DebugContext(testReqCtx(), "x")
+	InfoContext(testReqCtx(), "x")
+	WarnContext(testReqCtx(), "x")
+	ErrorContext(testReqCtx(), "x")
 	Warn("x")
 
 	l, con, file := newTestLogger(t)
 	SetDefault(l)
 	t.Cleanup(func() { SetDefault(nil) })
 
-	InfoContext(reqCtx(), "via package", "k", 1)
-	WarnContext(reqCtx(), "warned")
+	InfoContext(testReqCtx(), "via package", "k", 1)
+	WarnContext(testReqCtx(), "warned")
 	Warn("plain warn")
 	if !strings.Contains(con.String(), "[INFO] [req-1] via package module=sync user=kim k=1") ||
 		!strings.Contains(con.String(), "[WARN] [req-1] warned") ||
@@ -213,13 +214,14 @@ func TestPackageContextFunctions(t *testing.T) {
 }
 
 func TestCtxAttrs(t *testing.T) {
-	if id, attrs := ctxAttrs(nil); id != "" || attrs != nil {
+	var nilCtx context.Context
+	if id, attrs := ctxAttrs(nilCtx); id != "" || attrs != nil {
 		t.Fatalf("nil ctx = %q, %v", id, attrs)
 	}
 	if id, attrs := ctxAttrs(context.Background()); id != "" || attrs != nil {
 		t.Fatalf("empty ctx = %q, %v", id, attrs)
 	}
-	id, attrs := ctxAttrs(reqCtx())
+	id, attrs := ctxAttrs(testReqCtx())
 	if id != "req-1" || len(attrs) != 2 || attrs[0].Key != "module" || attrs[1].Key != "user" {
 		t.Fatalf("ctx = %q, %v", id, attrs)
 	}
@@ -229,7 +231,7 @@ func TestMaskUsesLastNameOfDottedKey(t *testing.T) {
 	l, con, file := newTestLogger(t, WithMaskCols([]string{"phone_num", "password"}))
 	l.Info("dotted", "param.password", "p@ss", "param.phone_num", "010-1234-5678", "param.name", "kim")
 
-	m := jsonLine(t, file)
+	m := testJSONLine(t, file)
 	if m["param.password"] != "***" || m["param.name"] != "kim" {
 		t.Fatalf("file = %v", m)
 	}
