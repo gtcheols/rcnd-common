@@ -57,7 +57,7 @@ apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppC
 | 옵션 | 설명 |
 |---|---|
 | `logs.WithConsoleJSON()` | 콘솔 로그를 텍스트 대신 JSON 한 줄로 출력 |
-| `logs.WithReplaceAttr(fn)` | JSON 의 필드 이름과 값을 바꾼다. `slog.HandlerOptions.ReplaceAttr` 와 같은 형태. 콘솔 JSON 에만 적용 |
+| `logs.WithReplaceAttr(fn)` | JSON 의 필드 이름과 값을 바꾼다. `slog.HandlerOptions.ReplaceAttr` 와 같은 형태. 파일 로그와 콘솔 JSON 에 적용되고 텍스트 콘솔에는 영향이 없다 |
 
 요청 ID(`request_id`), ctx 속성, `WithMaskCols`, `WithConsoleWriter`, `WithLevel`, `WithConsoleTimestampFlag` 는 JSON 에서도 같게 적용된다. 필드 이름은 slog 기본(`time`, `level`, `msg`)이며 Cloud Logging 이름(`severity`, `message`)은 앱이 바꾼다. `LevelAPI` 는 기본 출력에서 `"level":"INFO+1"` 이다.
 

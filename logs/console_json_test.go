@@ -176,7 +176,7 @@ func TestConsoleJSON_LevelAPI(t *testing.T) {
 	}
 }
 
-// 텍스트 출력에서는 WithReplaceAttr 가 영향이 없다.
+// 텍스트 콘솔 출력에서는 WithReplaceAttr 가 영향이 없다.
 func TestConsoleJSON_ReplaceAttrIgnoredInText(t *testing.T) {
 	var buf bytes.Buffer
 	l := logs.NewLogger(nil, logs.WithConsoleWriter(&buf), logs.WithConsoleTimestampFlag(false),
@@ -184,5 +184,35 @@ func TestConsoleJSON_ReplaceAttrIgnoredInText(t *testing.T) {
 	l.Info("hello")
 	if got := buf.String(); got != "[INFO] hello\n" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// WithReplaceAttr 는 파일 로그(JSON)에도 적용된다. 콘솔 JSON 을 켜지 않아도 된다.
+func TestReplaceAttr_File(t *testing.T) {
+	var file bytes.Buffer
+	l := logs.NewLogger(&file, logs.WithConsoleFlag(false), logs.WithReplaceAttr(func(g []string, a slog.Attr) slog.Attr {
+		if len(g) == 0 && a.Key == slog.MessageKey {
+			return slog.String("message", a.Value.String())
+		}
+		return a
+	}))
+	l.Info("hello", "k", "v")
+	m := testConsoleLine(t, &file)
+	if m["message"] != "hello" || m["k"] != "v" {
+		t.Fatalf("got %v", m)
+	}
+	if _, ok := m["msg"]; ok {
+		t.Fatalf("msg must be renamed: %v", m)
+	}
+}
+
+// 파일 로그의 LevelAPI 는 level 을 기록하지 않는 기존 동작이 유지된다.
+func TestReplaceAttr_FileLevelAPIStaysOmitted(t *testing.T) {
+	var file bytes.Buffer
+	a := logs.NewAPILogger(&file, logs.WithReplaceAttr(func(_ []string, a slog.Attr) slog.Attr { return a }))
+	a.Log("api-call")
+	m := testConsoleLine(t, &file)
+	if _, ok := m["level"]; ok {
+		t.Fatalf("level must be omitted: %v", m)
 	}
 }

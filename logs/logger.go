@@ -99,10 +99,10 @@ func WithConsoleJSON() LoggerOption {
 	}
 }
 
-// WithReplaceAttr 는 콘솔 JSON 출력(WithConsoleJSON)의 필드 이름과 값을 바꾼다.
+// WithReplaceAttr 는 JSON 출력(파일 로그, 그리고 WithConsoleJSON 을 켠 콘솔 로그)의 필드 이름과 값을 바꾼다.
 // slog.HandlerOptions.ReplaceAttr 와 같은 형태이며, time, level, msg 는 groups 가 비어 있을 때 전달된다.
-// level 의 값은 slog.Level 이다. fn 이 nil 이거나 콘솔 JSON 이 꺼져 있으면 영향이 없다.
-// 파일 로그(JSON)에는 적용되지 않는다.
+// level 의 값은 slog.Level 이다. 텍스트 콘솔 출력에는 영향이 없다.
+// 파일 로그에서 LevelAPI 의 level 은 기존처럼 기록하지 않으며 fn 에도 전달되지 않는다.
 //
 //	logs.WithReplaceAttr(func(g []string, a slog.Attr) slog.Attr {
 //		if len(g) == 0 && a.Key == slog.LevelKey { return slog.String("severity", "...") }
@@ -112,6 +112,9 @@ func WithReplaceAttr(fn func(groups []string, a slog.Attr) slog.Attr) LoggerOpti
 	return func(l *Logger) {
 		if l.consoleLogHandler != nil {
 			l.consoleLogHandler.replaceAttr = fn
+		}
+		if l.fileLogHandler != nil {
+			l.fileLogHandler.replaceAttr = fn
 		}
 	}
 }
@@ -164,7 +167,11 @@ func NewLogger(fileOut io.Writer, opts ...LoggerOption) *Logger {
 	for _, opt := range opts {
 		opt(l)
 	}
-	consoleLogHandler.initJSON() // 옵션이 모두 적용된 뒤에 JSON 핸들러를 만든다
+	// 옵션이 모두 적용된 뒤에 JSON 핸들러를 만든다
+	consoleLogHandler.initJSON()
+	if fileLogHandler != nil {
+		fileLogHandler.initNext()
+	}
 	return l
 }
 
