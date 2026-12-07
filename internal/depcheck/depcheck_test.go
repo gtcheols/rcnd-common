@@ -15,6 +15,7 @@ const modulePath = "github.com/gtcheols/rcnd-common"
 var allowed = map[string][]string{
 	"ctxs":           {},
 	"utils":          {},
+	"clocks":         {},
 	"dss":            {"utils"},
 	"logs":           {"ctxs", "utils"},
 	"dbs":            {"ctxs", "logs", "dss"},
