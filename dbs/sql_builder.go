@@ -20,7 +20,7 @@ type P = map[string]any
 // OrderBy, Limit, Offset 은 호출 순서와 관계없이 항상 끝에 붙는다.
 // 빌더는 한 번 쓰고 버리며 동시 사용은 지원하지 않는다.
 //
-//	b := dbs.NewBuilder("SELECT id, name FROM users")
+//	b := dbs.NewSQLBuilder("SELECT id, name FROM users")
 //	b.WhereIf(status != "", "status = :status", dbs.P{"status": status})
 //	b.OrderBy("created_at DESC").Limit(20).Offset(40)
 //	sql, params, err := b.Build()
