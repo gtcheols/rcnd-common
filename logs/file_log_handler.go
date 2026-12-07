@@ -12,14 +12,33 @@ type FileLogHandler struct {
 	next          slog.Handler
 	maskCols      []string
 	timestampFlag bool
+	out           io.Writer
+	opts          slog.HandlerOptions
+	replaceAttr   func(groups []string, a slog.Attr) slog.Attr // 필드 변환 (WithReplaceAttr)
 }
 
 func NewFileLogHandler(out io.Writer, opts *slog.HandlerOptions) *FileLogHandler {
 	if opts == nil {
 		opts = &slog.HandlerOptions{}
 	}
-	o := *opts
-	userReplace := o.ReplaceAttr
+	h := &FileLogHandler{
+		maskCols:      []string{},
+		timestampFlag: defaultTimestampFlag,
+		out:           out,
+		opts:          *opts,
+	}
+	h.initNext()
+	return h
+}
+
+// initNext 는 JSON 출력 핸들러를 만든다. 필드 변환 옵션(WithReplaceAttr)이 정해진 뒤(NewLogger 의 옵션 적용 후)
+// 다시 호출해 반영한다.
+func (h *FileLogHandler) initNext() {
+	o := h.opts
+	userReplace := h.replaceAttr
+	if userReplace == nil {
+		userReplace = o.ReplaceAttr
+	}
 	o.ReplaceAttr = func(groups []string, a slog.Attr) slog.Attr {
 		// API 로그는 별도 용도의 로그이므로 level 필드를 기록하지 않는다. (다른 레벨은 그대로)
 		if len(groups) == 0 && a.Key == slog.LevelKey {
@@ -32,13 +51,7 @@ func NewFileLogHandler(out io.Writer, opts *slog.HandlerOptions) *FileLogHandler
 		}
 		return a
 	}
-	next := slog.NewJSONHandler(out, &o)
-
-	return &FileLogHandler{
-		next,
-		[]string{},
-		defaultTimestampFlag,
-	}
+	h.next = slog.NewJSONHandler(h.out, &o)
 }
 
 func (h *FileLogHandler) Enabled(ctx context.Context, level slog.Level) bool {

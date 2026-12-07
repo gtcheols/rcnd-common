@@ -50,6 +50,43 @@ apps.CreateAndRun("myapp", nil, apps.WithLoggerInitializer(func(c *apps.BaseAppC
 
 환경변수가 flag보다 우선한다.
 
+## 콘솔 JSON 출력 (Cloud Run 등)
+
+표준 출력의 JSON 을 읽는 환경(Cloud Logging)에서는 콘솔 로그를 JSON 한 줄로 낸다. 옵션을 주지 않으면 지금의 텍스트 출력 그대로이다.
+
+| 옵션 | 설명 |
+|---|---|
+| `logs.WithConsoleJSON()` | 콘솔 로그를 텍스트 대신 JSON 한 줄로 출력 |
+| `logs.WithReplaceAttr(fn)` | JSON 의 필드 이름과 값을 바꾼다. `slog.HandlerOptions.ReplaceAttr` 와 같은 형태. 파일 로그와 콘솔 JSON 에 적용되고 텍스트 콘솔에는 영향이 없다 |
+
+요청 ID(`request_id`), ctx 속성, `WithMaskCols`, `WithConsoleWriter`, `WithLevel`, `WithConsoleTimestampFlag` 는 JSON 에서도 같게 적용된다. 필드 이름은 slog 기본(`time`, `level`, `msg`)이며 Cloud Logging 이름(`severity`, `message`)은 앱이 바꾼다. `LevelAPI` 는 기본 출력에서 `"level":"INFO+1"` 이다.
+
+```go
+func cloudLogging(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) != 0 {
+		return a
+	}
+	switch a.Key {
+	case slog.LevelKey:
+		s := a.Value.String()
+		switch lv, _ := a.Value.Any().(slog.Level); lv {
+		case slog.LevelWarn:
+			s = "WARNING"
+		case logs.LevelAPI:
+			s = "NOTICE"
+		}
+		return slog.String("severity", s)
+	case slog.MessageKey:
+		return slog.String("message", a.Value.String())
+	}
+	return a
+}
+
+// apps 를 쓰는 앱: 옵션은 DefaultLoggerInitializer / InitLogger 에 그대로 넘긴다.
+apps.WithLoggerInitializer(apps.DefaultLoggerInitializer(
+	logs.WithConsoleJSON(), logs.WithReplaceAttr(cloudLogging)))
+```
+
 ## API 로그 (서버 인터페이스 로그)
 
 - `logs.NewAPILogger(fileOut, opts...)`로 전용 로거(`Log`, `Close`)를 만든다. 여러 개 만들어 쓸 수 있다.

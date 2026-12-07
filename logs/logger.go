@@ -86,6 +86,39 @@ func WithLevel(level slog.Level) LoggerOption {
 	}
 }
 
+// WithConsoleJSON 은 콘솔 로그를 텍스트 대신 JSON 한 줄로 출력한다. (기본 꺼짐)
+// Cloud Logging 처럼 표준 출력의 JSON 을 읽는 환경에서 쓴다. 요청 ID(request_id), 컨텍스트 속성,
+// WithMaskCols, WithConsoleWriter, WithLevel, WithConsoleTimestampFlag 가 그대로 적용된다.
+// 텍스트 전용인 WithLevelPrefixFlag 는 영향이 없다. 필드 이름은 slog 기본(time, level, msg)이며
+// WithReplaceAttr 로 바꾼다. LevelAPI 는 level 값이 "INFO+1" 로 나온다.
+func WithConsoleJSON() LoggerOption {
+	return func(l *Logger) {
+		if l.consoleLogHandler != nil {
+			l.consoleLogHandler.jsonFlag = true
+		}
+	}
+}
+
+// WithReplaceAttr 는 JSON 출력(파일 로그, 그리고 WithConsoleJSON 을 켠 콘솔 로그)의 필드 이름과 값을 바꾼다.
+// slog.HandlerOptions.ReplaceAttr 와 같은 형태이며, time, level, msg 는 groups 가 비어 있을 때 전달된다.
+// level 의 값은 slog.Level 이다. 텍스트 콘솔 출력에는 영향이 없다.
+// 파일 로그에서 LevelAPI 의 level 은 기존처럼 기록하지 않으며 fn 에도 전달되지 않는다.
+//
+//	logs.WithReplaceAttr(func(g []string, a slog.Attr) slog.Attr {
+//		if len(g) == 0 && a.Key == slog.LevelKey { return slog.String("severity", "...") }
+//		return a
+//	})
+func WithReplaceAttr(fn func(groups []string, a slog.Attr) slog.Attr) LoggerOption {
+	return func(l *Logger) {
+		if l.consoleLogHandler != nil {
+			l.consoleLogHandler.replaceAttr = fn
+		}
+		if l.fileLogHandler != nil {
+			l.fileLogHandler.replaceAttr = fn
+		}
+	}
+}
+
 func WithMaskCols(maskCols []string) LoggerOption {
 	return func(l *Logger) {
 		if l.fileLogHandler != nil {
@@ -133,6 +166,11 @@ func NewLogger(fileOut io.Writer, opts ...LoggerOption) *Logger {
 	}
 	for _, opt := range opts {
 		opt(l)
+	}
+	// 옵션이 모두 적용된 뒤에 JSON 핸들러를 만든다
+	consoleLogHandler.initJSON()
+	if fileLogHandler != nil {
+		fileLogHandler.initNext()
 	}
 	return l
 }
