@@ -21,6 +21,9 @@ type ConsoleLogHandler struct {
 	timestampFlag   bool
 	levelPrefixFlag bool
 	maskCols        []string
+	jsonFlag        bool                                         // true 이면 텍스트 대신 JSON 한 줄로 출력 (WithConsoleJSON)
+	replaceAttr     func(groups []string, a slog.Attr) slog.Attr // JSON 출력의 필드 변환 (WithReplaceAttr)
+	next            slog.Handler                                 // JSON 출력 핸들러. initJSON 이 만든다
 }
 
 func NewConsoleLogHandler(out io.Writer, opts *slog.HandlerOptions) *ConsoleLogHandler {
@@ -45,7 +48,56 @@ func (h *ConsoleLogHandler) Enabled(_ context.Context, level slog.Level) bool {
 	return level >= minLevel
 }
 
+// initJSON 은 JSON 출력 모드일 때 출력 핸들러를 만든다. 출력 대상, 타임스탬프 표시, 필드 변환 옵션이
+// 모두 정해진 뒤(NewLogger 의 옵션 적용 후)에 한 번 호출한다.
+func (h *ConsoleLogHandler) initJSON() {
+	if !h.jsonFlag {
+		h.next = nil
+		return
+	}
+	o := h.opts
+	timestamp, user := h.timestampFlag, h.replaceAttr
+	o.ReplaceAttr = func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 && a.Key == slog.TimeKey && !timestamp {
+			return slog.Attr{}
+		}
+		if user != nil {
+			return user(groups, a)
+		}
+		return a
+	}
+	h.next = slog.NewJSONHandler(h.writer, &o)
+}
+
+// handleJSON 은 레코드를 JSON 한 줄로 출력한다. 요청 ID, 컨텍스트 속성, 마스킹은 텍스트 출력과 같은 규칙이다.
+func (h *ConsoleLogHandler) handleJSON(ctx context.Context, r slog.Record) error {
+	out := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+	requestID, ctxAttrList := ctxAttrs(ctx)
+	if requestID != "" {
+		out.AddAttrs(slog.String("request_id", requestID))
+	}
+	for _, a := range ctxAttrList {
+		out.AddAttrs(h.maskCol(a))
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		out.AddAttrs(h.maskCol(a))
+		return true
+	})
+	return h.next.Handle(ctx, out)
+}
+
+// maskCol 은 마스킹 대상(maskCols) 키의 값을 ***로 바꾼다.
+func (h *ConsoleLogHandler) maskCol(a slog.Attr) slog.Attr {
+	if len(h.maskCols) > 0 && utils.String.ContainInSlice(h.maskCols, maskKeyName(a.Key)) {
+		return slog.String(a.Key, "***")
+	}
+	return a
+}
+
 func (h *ConsoleLogHandler) Handle(ctx context.Context, r slog.Record) error {
+	if h.next != nil {
+		return h.handleJSON(ctx, r)
+	}
 	// 컨텍스트의 request_id 와 속성 (컨텍스트 없는 호출은 비어 있어 이전과 같은 출력)
 	requestID, ctxAttrList := ctxAttrs(ctx)
 
@@ -101,12 +153,20 @@ func (h *ConsoleLogHandler) writeAttr(sb *strings.Builder, a slog.Attr) {
 
 func (h *ConsoleLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	h2 := *h
+	if h.next != nil {
+		h2.next = h.next.WithAttrs(attrs)
+		return &h2
+	}
 	h2.attrs = append(append([]slog.Attr(nil), h.attrs...), attrs...)
 	return &h2
 }
 
 func (h *ConsoleLogHandler) WithGroup(name string) slog.Handler {
 	h2 := *h
+	if h.next != nil {
+		h2.next = h.next.WithGroup(name)
+		return &h2
+	}
 	h2.group = name
 	return &h2
 }
