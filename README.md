@@ -179,12 +179,15 @@ utils.IfThenElse(n > 0, "positive", "other")     // 삼항 선택(두 값이 모
 
 ## clocks: 주입 가능한 시계
 
-시간에 의존하는 코드는 `clocks.Clock`(`Now`, `After`)을 받는다. 운영에서는 `clocks.SystemClock()`, 테스트에서는 `Set`·`Advance`로만 시각이 움직이는 `clocks.NewFakeClock(t)`를 넘긴다.
+시간에 의존하는 코드는 `clocks.Clock`(`Now`, `After`, `AfterFunc`)을 받는다. 운영에서는 `clocks.SystemClock()`, 테스트에서는 `Set`·`Advance`로만 시각이 움직이는 `clocks.NewFakeClock(t)`를 넘긴다.
 
 ```go
 f := clocks.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 ch := f.After(time.Minute)
 f.Advance(time.Minute) // ch 에 시각이 도착한다
+
+timer := f.AfterFunc(time.Second, save) // timer.Stop() 으로 취소
+f.Advance(time.Second)                  // save 가 이 고루틴에서 실행된 뒤 돌아온다
 ```
 
 다른 고루틴이 `After`를 호출할 때까지 기다려야 하면 `f.Waiters()`로 확인한 뒤 `Advance`한다.
