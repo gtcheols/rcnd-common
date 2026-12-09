@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/gtcheols/rcnd-common/utils"
+	"github.com/rcnd-labs/rcnd-common/utils"
 )
 
 type Logger struct {

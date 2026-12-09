@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 
-	"github.com/gtcheols/rcnd-common/utils"
+	"github.com/rcnd-labs/rcnd-common/utils"
 )
 
 type MapStore struct {

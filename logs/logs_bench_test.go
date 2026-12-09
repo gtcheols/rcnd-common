@@ -5,8 +5,8 @@ import (
 	"io"
 	"testing"
 
-	"github.com/gtcheols/rcnd-common/ctxs"
-	"github.com/gtcheols/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-common/ctxs"
+	"github.com/rcnd-labs/rcnd-common/logs"
 )
 
 // 컨텍스트 속성을 붙이는 핸들러의 처리 시간.

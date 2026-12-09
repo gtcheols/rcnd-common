@@ -13,9 +13,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/gtcheols/rcnd-common/apps"
-	"github.com/gtcheols/rcnd-common/ctxs"
-	"github.com/gtcheols/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-common/apps"
+	"github.com/rcnd-labs/rcnd-common/ctxs"
+	"github.com/rcnd-labs/rcnd-common/logs"
 )
 
 func main() {

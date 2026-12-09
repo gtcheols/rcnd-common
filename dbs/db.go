@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/gtcheols/rcnd-common/dss"
-	"github.com/gtcheols/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-common/dss"
+	"github.com/rcnd-labs/rcnd-common/logs"
 )
 
 // PlaceholderStyle : 위치 파라미터 형식

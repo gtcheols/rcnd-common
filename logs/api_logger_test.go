@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gtcheols/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-common/logs"
 )
 
 func resetDefaults(t *testing.T) {
