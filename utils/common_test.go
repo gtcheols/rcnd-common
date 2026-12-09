@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/gtcheols/rcnd-common/utils"
+	"github.com/rcnd-labs/rcnd-common/utils"
 )
 
 func TestIfThenElse(t *testing.T) {

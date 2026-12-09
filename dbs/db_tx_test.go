@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/gtcheols/rcnd-common/dbs"
+	"github.com/rcnd-labs/rcnd-common/dbs"
 )
 
 func countUsers(t *testing.T, ctx context.Context, db *dbs.DB) int64 {

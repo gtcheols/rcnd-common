@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gtcheols/rcnd-common/ctxs"
-	"github.com/gtcheols/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-common/ctxs"
+	"github.com/rcnd-labs/rcnd-common/logs"
 )
 
 // testConsoleLine 은 콘솔 출력 한 줄을 JSON 으로 읽는다.

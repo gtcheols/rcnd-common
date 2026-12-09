@@ -1,4 +1,4 @@
-module github.com/gtcheols/rcnd-common
+module github.com/rcnd-labs/rcnd-common
 
 go 1.27.0
 

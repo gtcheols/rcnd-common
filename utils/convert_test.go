@@ -6,7 +6,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/gtcheols/rcnd-common/utils"
+	"github.com/rcnd-labs/rcnd-common/utils"
 )
 
 func TestToInt64(t *testing.T) {

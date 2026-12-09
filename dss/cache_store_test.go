@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gtcheols/rcnd-common/dss"
+	"github.com/rcnd-labs/rcnd-common/dss"
 )
 
 // 만료를 확인하는 테스트에서 쓰는 값. 짧은 TTL 로 등록한 뒤 expiryWait 만큼 기다린다.

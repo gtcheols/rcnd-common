@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gtcheols/rcnd-common/logs"
+	"github.com/rcnd-labs/rcnd-common/logs"
 )
 
 type AppState string

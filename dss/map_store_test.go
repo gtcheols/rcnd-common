@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/gtcheols/rcnd-common/dss"
+	"github.com/rcnd-labs/rcnd-common/dss"
 )
 
 func TestMapStore_PutGetDel(t *testing.T) {
